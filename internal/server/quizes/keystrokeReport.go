@@ -65,7 +65,7 @@ const (
 	minimumRobustStrokes = 10
 	baselineWindows      = 3
 	smdThreshold         = 0.8
-	madToSigma           = 1.4826
+	madToSigma           = 1
 )
 
 func medianInt(values []int32) int32 {
