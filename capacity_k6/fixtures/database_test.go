@@ -141,7 +141,7 @@ func TestDatabaseSeedAndCleanup(t *testing.T) {
 	}
 	mustExec("INSERT INTO submission (id,src,problem_id,participation_id,language_id) VALUES (?,?,?,?,54)", submission, "int main() { return 0; }", m.Offers[0].Problems[0].ProblemID, part)
 	assertCount("test_case_result", 5)
-	mustExec("INSERT INTO stroke_window (id,participation_id,stroke_amount,ud_mean,ud_std_dev,du1_mean,du1_std_dev,du2_mean,du2_std_dev,dd_mean,dd_std_dev,uu_mean,uu_std_dev) VALUES (?,?,20,90,15,120,20,210,30,130,20,140,20)", fixtureID("integration/strokes"), part)
+	mustExec("INSERT INTO stroke_window (id,participation_id,stroke_amount,ud_median,ud_mad) VALUES (?,?,20,90,15)", fixtureID("integration/strokes"), part)
 	mustExec("INSERT INTO skill (id,name,user_id) VALUES (?,?,?)", fixtureID("integration/skill"), "Go", user)
 	mustExec("INSERT INTO link (id,name,url,user_id) VALUES (?,?,?,?)", fixtureID("integration/link"), "profile", "https://example.com", user)
 	mustExec("INSERT INTO education (id,institution,degree,start_date,user_id) VALUES (?,?,?,'2020-01-01',?)", fixtureID("integration/education"), "University", "CS", user)

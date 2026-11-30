@@ -91,91 +91,35 @@ func GetStrokeWindowInput(r *http.Request) (StrokeWindowInput, error) {
 		return StrokeWindowInput{}, err
 	}
 	sw.StrokeAmount = strokeAmount
-	udMean, err := parse("udMean")
-	if err != nil {
-		return StrokeWindowInput{}, err
-	}
-	sw.UdMean = udMean
-	udStdDev, err := parse("udStdDev")
-	if err != nil {
-		return StrokeWindowInput{}, err
-	}
-	sw.UdStdDev = udStdDev
 	if sw.UdMedian, err = parseOptional("udMedian"); err != nil {
 		return StrokeWindowInput{}, err
 	}
 	if sw.UdMad, err = parseOptional("udMad"); err != nil {
 		return StrokeWindowInput{}, err
 	}
-	du1Mean, err := parse("du1Mean")
-	if err != nil {
-		return StrokeWindowInput{}, err
-	}
-	sw.Du1Mean = du1Mean
-	du1StdDev, err := parse("du1StdDev")
-	if err != nil {
-		return StrokeWindowInput{}, err
-	}
-	sw.Du1StdDev = du1StdDev
 	if sw.Du1Median, err = parseOptional("du1Median"); err != nil {
 		return StrokeWindowInput{}, err
 	}
 	if sw.Du1Mad, err = parseOptional("du1Mad"); err != nil {
 		return StrokeWindowInput{}, err
 	}
-	du2Mean, err := parse("du2Mean")
-	if err != nil {
-		return StrokeWindowInput{}, err
-	}
-	sw.Du2Mean = du2Mean
-	du2StdDev, err := parse("du2StdDev")
-	if err != nil {
-		return StrokeWindowInput{}, err
-	}
-	sw.Du2StdDev = du2StdDev
 	if sw.Du2Median, err = parseOptional("du2Median"); err != nil {
 		return StrokeWindowInput{}, err
 	}
 	if sw.Du2Mad, err = parseOptional("du2Mad"); err != nil {
 		return StrokeWindowInput{}, err
 	}
-	ddMean, err := parse("ddMean")
-	if err != nil {
-		return StrokeWindowInput{}, err
-	}
-	sw.DdMean = ddMean
-	ddStdDev, err := parse("ddStdDev")
-	if err != nil {
-		return StrokeWindowInput{}, err
-	}
-	sw.DdStdDev = ddStdDev
 	if sw.DdMedian, err = parseOptional("ddMedian"); err != nil {
 		return StrokeWindowInput{}, err
 	}
 	if sw.DdMad, err = parseOptional("ddMad"); err != nil {
 		return StrokeWindowInput{}, err
 	}
-	uuMean, err := parse("uuMean")
-	if err != nil {
-		return StrokeWindowInput{}, err
-	}
-	sw.UuMean = uuMean
-	uuStdDev, err := parse("uuStdDev")
-	if err != nil {
-		return StrokeWindowInput{}, err
-	}
-	sw.UuStdDev = uuStdDev
 	if sw.UuMedian, err = parseOptional("uuMedian"); err != nil {
 		return StrokeWindowInput{}, err
 	}
 	if sw.UuMad, err = parseOptional("uuMad"); err != nil {
 		return StrokeWindowInput{}, err
-	}
-	if sw.LongPausePermille, err = parseOptional("longPausePermille"); err != nil {
-		return StrokeWindowInput{}, err
-	}
-	if sw.LongPausePermille < 0 || sw.LongPausePermille > 1000 {
-		return StrokeWindowInput{}, strconv.ErrRange
 	}
 	input.StrokeWindow = sw
 	return input, nil

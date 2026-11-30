@@ -90,8 +90,8 @@ func TestKeyStrokeReportHandlerSuccess(t *testing.T) {
 
 	storage := new(keystrokeReportStorageMock)
 	windows := []shared.StrokeWindow{
-		{StrokeAmount: 100, UdMean: 10},
-		{StrokeAmount: 50, UdMean: 12},
+		{StrokeAmount: 100},
+		{StrokeAmount: 50},
 	}
 	storage.On("SelectStrokeWindows", mock.Anything, "part-id").Return(windows, nil)
 
@@ -111,8 +111,8 @@ func TestKeyStrokeReportHandlerSuccess(t *testing.T) {
 func TestAnalyzeKeystrokesStartAt(t *testing.T) {
 	created := time.Date(2026, 8, 20, 12, 0, 30, 0, time.UTC)
 	windows := []shared.StrokeWindow{
-		{StrokeAmount: 100, UdMean: 10, CreatedAt: created},
-		{StrokeAmount: 50, UdMean: 12, CreatedAt: created.Add(3 * time.Minute)},
+		{StrokeAmount: 100, CreatedAt: created},
+		{StrokeAmount: 50, CreatedAt: created.Add(3 * time.Minute)},
 	}
 
 	data := quizes.AnalyzeKeystrokes(windows, "part-id")

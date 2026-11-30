@@ -34,7 +34,7 @@ test('cursor updates the new chart after closing and reopening; resizing does no
     };
     vm.runInNewContext(readScript('keystroke-report.js'), context);
     const config = {
-        data: { participationID: 'candidate', points: [{ startAt: 1000, smd: 1, strokeCount: 20 }] },
+        data: { participationID: 'candidate', points: [{ startAt: 1000, endAt: 1060, score: 1, strokeCount: 20 }] },
         containerId: 'chart', legendId: 'legend', noDataId: 'empty', selectionId: 'selection',
     };
     function mount() {
@@ -92,14 +92,14 @@ test('60 windows keep distinct markers at both compact and wide chart sizes', ()
             ResizeObserver: class { observe() {} },
         });
         window.renderKeystrokeReport({
-            data: { participationID: 'dense', points: Array.from({ length: 60 }, (_, index) => ({ startAt: index * 180, smd: 1, strokeCount: 20 })) },
+            data: { participationID: 'dense', points: Array.from({ length: 60 }, (_, index) => ({ startAt: index * 180, score: 1, strokeCount: 20 })) },
             containerId: 'chart',
         });
-        const markers = [...chart.innerHTML.matchAll(/<circle cx="([^"]+)" cy="[^"]+" r="([^"]+)"[^>]*stroke-width="([^"]+)"/g)];
+        const markers = [...chart.innerHTML.matchAll(/<rect class="ks-bar" x="([^"]+)" y="[^"]+" width="([^"]+)"/g)];
         assert.equal(markers.length, 60);
         for (let index = 1; index < markers.length; index++) {
-            const previousRight = Number(markers[index - 1][1]) + Number(markers[index - 1][2]) + Number(markers[index - 1][3]) / 2;
-            const currentLeft = Number(markers[index][1]) - Number(markers[index][2]) - Number(markers[index][3]) / 2;
+            const previousRight = Number(markers[index - 1][1]) + Number(markers[index - 1][2]);
+            const currentLeft = Number(markers[index][1]);
             assert.ok(currentLeft >= previousRight, `Markers must not overlap at chart width ${width}`);
         }
     }

@@ -11,51 +11,34 @@ import (
 
 const insertStrokeWindow = `-- name: InsertStrokeWindow :exec
 INSERT INTO stroke_window
-(id, participation_id, stroke_amount, 
-ud_mean, ud_std_dev, 
-du1_mean, du1_std_dev, 
-du2_mean, du2_std_dev, 
-dd_mean, dd_std_dev, 
-uu_mean, uu_std_dev,
+(id, participation_id, stroke_amount,
 feature_version, window_start_ms, window_end_ms,
 ud_median, ud_mad,
 du1_median, du1_mad,
 du2_median, du2_mad,
 dd_median, dd_mad,
-uu_median, uu_mad,
-long_pause_permille)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+uu_median, uu_mad)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON DUPLICATE KEY UPDATE id = VALUES(id)
 `
 
 type InsertStrokeWindowParams struct {
-	ID                string
-	ParticipationID   string
-	StrokeAmount      int32
-	UdMean            int32
-	UdStdDev          int32
-	Du1Mean           int32
-	Du1StdDev         int32
-	Du2Mean           int32
-	Du2StdDev         int32
-	DdMean            int32
-	DdStdDev          int32
-	UuMean            int32
-	UuStdDev          int32
-	FeatureVersion    uint8
-	WindowStartMs     uint64
-	WindowEndMs       uint64
-	UdMedian          int32
-	UdMad             int32
-	Du1Median         int32
-	Du1Mad            int32
-	Du2Median         int32
-	Du2Mad            int32
-	DdMedian          int32
-	DdMad             int32
-	UuMedian          int32
-	UuMad             int32
-	LongPausePermille int32
+	ID              string
+	ParticipationID string
+	StrokeAmount    int32
+	FeatureVersion  uint8
+	WindowStartMs   uint64
+	WindowEndMs     uint64
+	UdMedian        int32
+	UdMad           int32
+	Du1Median       int32
+	Du1Mad          int32
+	Du2Median       int32
+	Du2Mad          int32
+	DdMedian        int32
+	DdMad           int32
+	UuMedian        int32
+	UuMad           int32
 }
 
 func (q *Queries) InsertStrokeWindow(ctx context.Context, arg InsertStrokeWindowParams) error {
@@ -63,16 +46,6 @@ func (q *Queries) InsertStrokeWindow(ctx context.Context, arg InsertStrokeWindow
 		arg.ID,
 		arg.ParticipationID,
 		arg.StrokeAmount,
-		arg.UdMean,
-		arg.UdStdDev,
-		arg.Du1Mean,
-		arg.Du1StdDev,
-		arg.Du2Mean,
-		arg.Du2StdDev,
-		arg.DdMean,
-		arg.DdStdDev,
-		arg.UuMean,
-		arg.UuStdDev,
 		arg.FeatureVersion,
 		arg.WindowStartMs,
 		arg.WindowEndMs,
@@ -86,13 +59,12 @@ func (q *Queries) InsertStrokeWindow(ctx context.Context, arg InsertStrokeWindow
 		arg.DdMad,
 		arg.UuMedian,
 		arg.UuMad,
-		arg.LongPausePermille,
 	)
 	return err
 }
 
 const selectStrokeWindows = `-- name: SelectStrokeWindows :many
-SELECT stroke_window.id, stroke_window.created_at, stroke_window.updated_at, stroke_window.stroke_amount, stroke_window.ud_mean, stroke_window.ud_std_dev, stroke_window.du1_mean, stroke_window.du1_std_dev, stroke_window.du2_mean, stroke_window.du2_std_dev, stroke_window.dd_mean, stroke_window.dd_std_dev, stroke_window.uu_mean, stroke_window.uu_std_dev, stroke_window.participation_id, stroke_window.feature_version, stroke_window.window_start_ms, stroke_window.window_end_ms, stroke_window.ud_median, stroke_window.ud_mad, stroke_window.du1_median, stroke_window.du1_mad, stroke_window.du2_median, stroke_window.du2_mad, stroke_window.dd_median, stroke_window.dd_mad, stroke_window.uu_median, stroke_window.uu_mad, stroke_window.long_pause_permille
+SELECT stroke_window.id, stroke_window.created_at, stroke_window.updated_at, stroke_window.stroke_amount, stroke_window.participation_id, stroke_window.feature_version, stroke_window.window_start_ms, stroke_window.window_end_ms, stroke_window.ud_median, stroke_window.ud_mad, stroke_window.du1_median, stroke_window.du1_mad, stroke_window.du2_median, stroke_window.du2_mad, stroke_window.dd_median, stroke_window.dd_mad, stroke_window.uu_median, stroke_window.uu_mad
 FROM stroke_window
 JOIN participation ON participation.id = stroke_window.participation_id
 WHERE stroke_window.participation_id = ?
@@ -120,16 +92,6 @@ func (q *Queries) SelectStrokeWindows(ctx context.Context, participationID strin
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.StrokeAmount,
-			&i.UdMean,
-			&i.UdStdDev,
-			&i.Du1Mean,
-			&i.Du1StdDev,
-			&i.Du2Mean,
-			&i.Du2StdDev,
-			&i.DdMean,
-			&i.DdStdDev,
-			&i.UuMean,
-			&i.UuStdDev,
 			&i.ParticipationID,
 			&i.FeatureVersion,
 			&i.WindowStartMs,
@@ -144,7 +106,6 @@ func (q *Queries) SelectStrokeWindows(ctx context.Context, participationID strin
 			&i.DdMad,
 			&i.UuMedian,
 			&i.UuMad,
-			&i.LongPausePermille,
 		); err != nil {
 			return nil, err
 		}

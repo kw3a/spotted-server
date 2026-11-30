@@ -33,9 +33,7 @@ function session() {
 }
 function keystrokes(quizID) {
   const r = http.post(`${BASE}/keystrokes`, {
-    quizID, strokeAmount: 20, udMean: 90, udStdDev: 15,
-    du1Mean: 120, du1StdDev: 20, du2Mean: 210, du2StdDev: 30,
-    ddMean: 130, ddStdDev: 20, uuMean: 140, uuStdDev: 20,
+    quizID, strokeAmount: 20,
   }, { ...tag('keystrokes'), timeout: '10s' });
   return verify(r, 'keystrokes');
 }

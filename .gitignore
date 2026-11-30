@@ -8,6 +8,8 @@ internal/server/static/json-enc-custom.js
 internal/server/static/sse.js
 internal/server/static/tailwind.js
 node_modules
-*.sql
-!sql/schema/024_keystroke_robust_features.sql
+# Volcados y respaldos de la base; las migraciones de sql/ y las queries sí se versionan.
+/*.sql
+/mysql-init/*.sql
+/sql-generator/*.sql
 mediamtx_*

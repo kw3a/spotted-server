@@ -19,14 +19,9 @@
     };
     const stats = values => {
         const valid = values.filter(value => Number.isFinite(value) && value > 0);
-        if (!valid.length) return { mean: 0, std: 0, median: 0, mad: 0 };
-        const mean = valid.reduce((sum, value) => sum + value, 0) / valid.length;
-        const variance = valid.reduce((sum, value) => sum + (value - mean) ** 2, 0) / valid.length;
+        if (!valid.length) return { median: 0, mad: 0 };
         const center = median(valid);
-        return {
-            mean: Math.round(mean), std: Math.round(Math.sqrt(variance)),
-            median: center, mad: median(valid.map(value => Math.abs(value - center)))
-        };
+        return { median: center, mad: median(valid.map(value => Math.abs(value - center))) };
     };
     const storageKey = quizID => STORAGE_PREFIX + quizID;
     function loadQueue(quizID) {
@@ -75,17 +70,12 @@
         const endMs = events[events.length - 1].epochEnd;
         const names = ["ud", "du1", "du2", "dd", "uu"];
         const calculated = Object.fromEntries(names.map(name => [name, stats(events.map(event => event[name]))]));
-        const validTransitions = events.filter(event => event.hadPrevious).length;
-        const longPauses = events.filter(event => event.longPause).length;
         const payload = {
             quizID: getQuizID(), windowId: crypto.randomUUID(), featureVersion: 1,
             windowStartMs: startMs, windowEndMs: endMs,
-            strokeAmount: events.length,
-            longPausePermille: validTransitions ? Math.round(1000 * longPauses / validTransitions) : 0
+            strokeAmount: events.length
         };
         names.forEach(name => {
-            payload[name + "Mean"] = calculated[name].mean;
-            payload[name + "StdDev"] = calculated[name].std;
             payload[name + "Median"] = calculated[name].median;
             payload[name + "Mad"] = calculated[name].mad;
         });
@@ -111,9 +101,8 @@
         const dd = lastDown === null ? 0 : Math.round(down.perf - lastDown);
         const du2 = lastDown === null ? 0 : Math.round(upPerf - lastDown);
         const uu = lastUp === null ? 0 : Math.round(upPerf - lastUp);
-        const hadPrevious = lastUp !== null;
         const longPause = du1 > LONG_PAUSE_MS;
-        buffer.push({ ud, du1: longPause ? 0 : du1, dd: longPause ? 0 : dd, du2: longPause ? 0 : du2, uu: longPause ? 0 : uu, longPause, hadPrevious, epoch: down.epoch, epochEnd: Date.now() });
+        buffer.push({ ud, du1: longPause ? 0 : du1, dd: longPause ? 0 : dd, du2: longPause ? 0 : du2, uu: longPause ? 0 : uu, epoch: down.epoch, epochEnd: Date.now() });
         lastDown = down.perf;
         lastUp = upPerf;
         keyDownTimes.delete(event.code);
