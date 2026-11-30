@@ -46,8 +46,7 @@ func CreateKeyStrokeReportHandler(templ shared.TemplatesRepo, storage KeyStrokeR
 type AnalysisPoint struct {
 	WindowIndex    int     `json:"windowIndex"`
 	Score          float64 `json:"score"`
-	Cusum          float64 `json:"cusum"`
-	IsBaseline     bool    `json:"isBaseline"`
+	IsProfile      bool    `json:"isProfile"`
 	IsSuspicious   bool    `json:"isSuspicious"`
 	IsInsufficient bool    `json:"isInsufficient"`
 	HasGapBefore   bool    `json:"hasGapBefore"`
@@ -63,18 +62,15 @@ type KeystrokeReportData struct {
 
 const (
 	strokeWindowInterval = 3 * 60
-	minimumRobustStrokes = 50
+	minimumRobustStrokes = 10
 	baselineWindows      = 3
-	cusumAllowance       = 1.5
-	cusumThreshold       = 4.0
+	smdThreshold         = 0.8
+	madToSigma           = 1.4826
 )
 
-func medianFloat(values []float64) float64 {
-	if len(values) == 0 {
-		return 0
-	}
-	sorted := append([]float64(nil), values...)
-	sort.Float64s(sorted)
+func medianInt(values []int32) int32 {
+	sorted := append([]int32(nil), values...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
 	middle := len(sorted) / 2
 	if len(sorted)%2 == 1 {
 		return sorted[middle]
@@ -82,8 +78,58 @@ func medianFloat(values []float64) float64 {
 	return (sorted[middle-1] + sorted[middle]) / 2
 }
 
-func robustFeatures(w shared.StrokeWindow) []float64 {
-	return []float64{float64(w.UdMedian), float64(w.Du1Median), float64(w.Du2Median), float64(w.DdMedian), float64(w.UuMedian), float64(w.UdMad), float64(w.Du1Mad), float64(w.Du2Mad), float64(w.DdMad), float64(w.UuMad), float64(w.LongPausePermille)}
+// referenceProfile summarizes the baseline windows feature by feature: the
+// median of their medians and the median of their MADs.
+func referenceProfile(windows []shared.StrokeWindow, indexes []int) shared.StrokeWindow {
+	medians := make([][]int32, 5)
+	mads := make([][]int32, 5)
+	for _, index := range indexes {
+		w := windows[index]
+		windowMedians := [...]int32{w.UdMedian, w.Du1Median, w.Du2Median, w.DdMedian, w.UuMedian}
+		windowMads := [...]int32{w.UdMad, w.Du1Mad, w.Du2Mad, w.DdMad, w.UuMad}
+		for feature := range windowMedians {
+			medians[feature] = append(medians[feature], windowMedians[feature])
+			mads[feature] = append(mads[feature], windowMads[feature])
+		}
+	}
+	return shared.StrokeWindow{
+		UdMedian:  medianInt(medians[0]),
+		Du1Median: medianInt(medians[1]),
+		Du2Median: medianInt(medians[2]),
+		DdMedian:  medianInt(medians[3]),
+		UuMedian:  medianInt(medians[4]),
+		UdMad:     medianInt(mads[0]),
+		Du1Mad:    medianInt(mads[1]),
+		Du2Mad:    medianInt(mads[2]),
+		DdMad:     medianInt(mads[3]),
+		UuMad:     medianInt(mads[4]),
+	}
+}
+
+// smdScore averages the standardized median deviation of each interval family
+// against the reference profile, using the median absolute deviation as the
+// scale. Long pauses are deliberately left out of the score.
+func smdScore(profile, window shared.StrokeWindow) (float64, bool) {
+	features := [...]struct{ profileMedian, profileMad, windowMedian int32 }{
+		{profile.UdMedian, profile.UdMad, window.UdMedian},
+		{profile.Du1Median, profile.Du1Mad, window.Du1Median},
+		{profile.Du2Median, profile.Du2Mad, window.Du2Median},
+		{profile.DdMedian, profile.DdMad, window.DdMedian},
+		{profile.UuMedian, profile.UuMad, window.UuMedian},
+	}
+	sum, count := 0.0, 0
+	for _, feature := range features {
+		scale := madToSigma * float64(feature.profileMad)
+		if scale == 0 {
+			continue
+		}
+		sum += math.Abs(float64(feature.profileMedian)-float64(feature.windowMedian)) / scale
+		count++
+	}
+	if count == 0 {
+		return 0, false
+	}
+	return sum / float64(count), true
 }
 
 func windowTimes(w shared.StrokeWindow) (int64, int64) {
@@ -119,7 +165,7 @@ func AnalyzeKeystrokes(windows []shared.StrokeWindow, participationID string) Ke
 	for i, w := range windows {
 		start, end := windowTimes(w)
 		p := AnalysisPoint{WindowIndex: i, StrokeCount: w.StrokeAmount, StartAt: start, EndAt: end}
-		p.IsInsufficient = w.FeatureVersion != 1 || w.StrokeAmount < minimumRobustStrokes || end < start
+		p.IsInsufficient = w.FeatureVersion != 1 || w.StrokeAmount < minimumRobustStrokes || end <= start
 		if i > 0 {
 			_, previousEnd := windowTimes(windows[i-1])
 			p.HasGapBefore = start-previousEnd > strokeWindowInterval+30
@@ -133,83 +179,22 @@ func AnalyzeKeystrokes(windows []shared.StrokeWindow, participationID string) Ke
 		return KeystrokeReportData{Points: points, ParticipationID: participationID}
 	}
 
-	center := make([]float64, 11)
-	for feature := range center {
-		values := make([]float64, baselineWindows)
-		for j := 0; j < baselineWindows; j++ {
-			values[j] = robustFeatures(windows[validIndexes[j]])[feature]
-		}
-		center[feature] = medianFloat(values)
+	// The reference profile is the median of the first baseline windows, feature
+	// by feature, so it does not depend on how busy any single window was.
+	baseline := validIndexes[:baselineWindows]
+	profile := referenceProfile(windows, baseline)
+	for _, index := range baseline {
+		points[index].IsProfile = true
 	}
-	scale := make([]float64, len(center))
-	for feature := range scale {
-		deviations := make([]float64, baselineWindows)
-		measurementFloor := 1.0
-		for j := 0; j < baselineWindows; j++ {
-			w := windows[validIndexes[j]]
-			features := robustFeatures(w)
-			deviations[j] = math.Abs(features[feature] - center[feature])
-			if feature < 5 {
-				withinMAD := robustFeatures(w)[feature+5]
-				measurementFloor = math.Max(measurementFloor, 1.4826*1.253*withinMAD/math.Sqrt(float64(w.StrokeAmount)))
-			} else if feature < 10 {
-				withinMAD := robustFeatures(w)[feature]
-				measurementFloor = math.Max(measurementFloor, 2.0*withinMAD/math.Sqrt(float64(w.StrokeAmount)))
-			} else {
-				p := float64(w.LongPausePermille) / 1000
-				measurementFloor = math.Max(measurementFloor, 1000*math.Sqrt(p*(1-p)/float64(w.StrokeAmount)))
-			}
-		}
-		scale[feature] = math.Max(measurementFloor, 1.4826*medianFloat(deviations))
-	}
-	baseline := make(map[int]bool, baselineWindows)
-	for _, index := range validIndexes[:baselineWindows] {
-		baseline[index] = true
-		points[index].IsBaseline = true
-	}
-	consecutive := 0.0
-	var previousEnd int64
-	excursionStart := -1
-	for i, w := range windows {
-		point := &points[i]
-		if point.IsInsufficient {
-			consecutive = 0
-			excursionStart = -1
+	for _, index := range validIndexes[baselineWindows:] {
+		point := &points[index]
+		score, ok := smdScore(profile, windows[index])
+		if !ok {
+			point.IsInsufficient = true
 			continue
 		}
-		if point.HasGapBefore || (previousEnd > 0 && point.StartAt-previousEnd > strokeWindowInterval+30) {
-			consecutive = 0
-			excursionStart = -1
-		}
-		previousEnd = point.EndAt
-		if baseline[i] {
-			point.Cusum = 0
-			excursionStart = -1
-			continue
-		}
-		features := robustFeatures(w)
-		squared := 0.0
-		for j, value := range features {
-			z := math.Min(3, math.Abs(value-center[j])/scale[j])
-			weight := 1.0
-			if j == 10 {
-				weight = 0.5
-			}
-			squared += weight * z * z
-		}
-		point.Score = math.Sqrt(squared / 10.5)
-		consecutive = math.Max(0, consecutive+point.Score-cusumAllowance)
-		point.Cusum = consecutive
-		if consecutive == 0 {
-			excursionStart = -1
-		} else if excursionStart == -1 {
-			excursionStart = i
-		}
-		if consecutive >= cusumThreshold {
-			for j := excursionStart; j <= i; j++ {
-				points[j].IsSuspicious = true
-			}
-		}
+		point.Score = score
+		point.IsSuspicious = score > smdThreshold
 	}
 	return KeystrokeReportData{Points: points, ParticipationID: participationID}
 }
