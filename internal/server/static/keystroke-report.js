@@ -1,7 +1,7 @@
 // Telemetry and recording coverage share one wall-clock timeline.
 (function () {
     const WINDOW_SECONDS = 3 * 60;
-    const SCORE_MAX = 2;
+    const SCORE_MAX = 3;
     const SMD_THRESHOLD = 0.8;
     const windowEnd = point => point.endAt > point.startAt ? point.endAt : point.startAt + WINDOW_SECONDS;
     const states = new Map();
@@ -129,7 +129,7 @@
         html += `<defs><pattern id="${patternID}" width="${patternSize}" height="${patternSize}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${patternSize}" height="${patternSize}" fill="#f1f5f9"/><line x1="0" y1="0" x2="0" y2="${patternSize}" stroke="#cbd5e1" stroke-width="${patternSize * 0.35}"/></pattern></defs>`;
         html += `<line x1="${padding.left}" y1="${plotBottom}" x2="${width - padding.right}" y2="${plotBottom}" stroke="#374151" stroke-width="${strokeWidth}"/>`;
         html += `<line x1="${padding.left}" y1="${padding.top}" x2="${padding.left}" y2="${plotBottom}" stroke="#374151" stroke-width="${strokeWidth}"/>`;
-        const yTicks = [0, 0.5, 1, 1.5, 2];
+        const yTicks = [0, 0.5, 1, 1.5, 2, 2.5, 3];
         yTicks.forEach(i => {
             const y = yFor(i);
             html += `<line x1="${padding.left}" y1="${y}" x2="${width - padding.right}" y2="${y}" stroke="#e5e7eb"/>`;
