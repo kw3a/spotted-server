@@ -62,7 +62,7 @@ type KeystrokeReportData struct {
 
 const (
 	strokeWindowInterval = 3 * 60
-	minimumRobustStrokes = 10
+	minimumRobustStrokes = 50
 	baselineWindows      = 3
 	smdThreshold         = 0.8
 	madToSigma           = 1
