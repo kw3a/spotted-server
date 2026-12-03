@@ -212,7 +212,7 @@
         holes.forEach(hole => {
             const x = xFor(hole.epoch);
             const holeWidth = Math.max(0, xFor(hole.epoch + hole.duration) - x);
-            html += `<rect x="${x}" y="${coverageY}" width="${holeWidth}" height="${trackHeight}" fill="url(#${patternID})" pointer-events="none"><title>Sin imagen: ${formatTime(hole.epoch, true)}–${formatTime(hole.epoch + hole.duration, true)}</title></rect>`;
+            html += `<rect x="${x}" y="${coverageY}" width="${holeWidth}" height="${trackHeight}" fill="${hole.damaged ? '#7f1d1d' : `url(#${patternID})`}" pointer-events="none"><title>${hole.damaged ? 'Tramo dañado' : 'Sin imagen'}: ${formatTime(hole.epoch, true)}–${formatTime(hole.epoch + hole.duration, true)}</title></rect>`;
         });
         if (!segments.length) html += `<text x="${padding.left + chartWidth / 2}" y="${coverageY + trackHeight / 2}" dominant-baseline="middle" text-anchor="middle" class="text-xs" fill="#64748b">${segmentsResolved.has(participationID) ? 'Sin grabación disponible.' : 'Cargando disponibilidad de video…'}</text>`;
         const cursorX = Number.isFinite(selectedAt) ? xFor(selectedAt) : -width;
