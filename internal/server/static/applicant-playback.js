@@ -5,9 +5,16 @@
   const states = new Map();
   const recordingSegments = new Map();
   const loads = new Map();
-  const WINDOW_SECONDS = 30;
+  // After a jump, a short first request shows the picture quickly; reading ahead then uses
+  // longer requests, because MediaMTX scans the file from its start on every /get.
+  const SEEK_CHUNK_SECONDS = 10;
+  const PREFETCH_CHUNK_SECONDS = 60;
   const BUFFER_AHEAD_SECONDS = 90;
   const KEEP_BEHIND_SECONDS = 60;
+  const TRIM_MIN_SECONDS = 30;
+  const KEYFRAME_SLACK_SECONDS = 5;
+  const HOLE_SEARCH_SECONDS = 600;
+  const MIN_HOLE_SECONDS = 1;
 
   function listUrl(path) {
     const url = new URL('/list', BASE);
@@ -196,8 +203,38 @@
     return false;
   }
 
-  function windowKey(segmentIndex, windowIndex) {
-    return `${segmentIndex}:${windowIndex}`;
+  // --- Loaded intervals (player time, half-open [from, to)) ---
+
+  function addInterval(list, from, to) {
+    const merged = [];
+    let a = from;
+    let b = to;
+    for (const [s, e] of list) {
+      if (e < a || s > b) merged.push([s, e]);
+      else { a = Math.min(a, s); b = Math.max(b, e); }
+    }
+    merged.push([a, b]);
+    return merged.sort((x, y) => x[0] - y[0]);
+  }
+
+  function subtractInterval(list, from, to) {
+    const result = [];
+    for (const [s, e] of list) {
+      if (e <= from || s >= to) { result.push([s, e]); continue; }
+      if (s < from) result.push([s, from]);
+      if (e > to) result.push([to, e]);
+    }
+    return result;
+  }
+
+  // End of the loaded run containing playerTime, or null when playerTime is not loaded.
+  function loadedRunEnd(st, playerTime) {
+    const run = st.loaded.find(([s, e]) => playerTime >= s && playerTime < e);
+    return run ? run[1] : null;
+  }
+
+  function segmentIndexAtPlayer(st, playerTime) {
+    return st.segments.findIndex(s => playerTime >= s.timelineStart && playerTime < s.timelineStart + s.duration);
   }
 
   function enqueueAppend(st, action) {
@@ -209,96 +246,179 @@
     return next;
   }
 
-  async function ensureWindow(st, segmentIndex, windowIndex) {
-    const key = windowKey(segmentIndex, windowIndex);
-    if (st.loadedWindows.has(key)) return;
-    if (st.pendingWindows.has(key)) return st.pendingWindows.get(key);
-    const segment = st.segments[segmentIndex];
-    const segmentOffset = windowIndex * WINDOW_SECONDS;
-    const duration = Math.min(WINDOW_SECONDS, segment.duration - segmentOffset);
-    if (duration <= 0) return;
-    const request = (async () => {
-      setStatus(st.status, 'Cargando tramo de video...');
-      const start = addSeconds(segment.start, segmentOffset);
-      const parts = splitInitAndMedia(await fetchBytes(getUrl(st.participationID, start, duration), st.signal));
-      await enqueueAppend(st, async () => {
-        const sb = st.sourceBuffer;
-        if (!sameBytes(st.currentInit, parts.init)) {
-          const nextMime = codecString(parts.init);
-          try { sb.changeType(nextMime); }
-          catch (err) { console.warn('SourceBuffer.changeType failed for recording window', err); }
-          await appendBuffer(sb, parts.init, st.signal);
-          st.currentInit = parts.init;
-          st.mime = nextMime;
-        }
-        sb.timestampOffset = segment.timelineStart + segmentOffset;
-        await appendBuffer(sb, parts.media, st.signal);
-      });
-      st.loadedWindows.add(key);
-      clearLoadingStatus(st.status);
-    })();
-    st.pendingWindows.set(key, request);
-    try { await request; }
-    finally { st.pendingWindows.delete(key); }
+  // A listed segment can still lack video for long stretches (the encoder stopped sending
+  // frames while audio continued). Right after a range is appended, whatever part of it is
+  // not buffered has no picture: report it so the timeline stops calling it covered.
+  function recordHoles(st, from, to) {
+    const buffered = st.sourceBuffer.buffered;
+    const found = [];
+    let covered = from;
+    for (let i = 0; i < buffered.length; i++) {
+      const start = Math.max(buffered.start(i), from);
+      const end = Math.min(buffered.end(i), to);
+      if (end <= start) continue;
+      if (start - covered >= MIN_HOLE_SECONDS) found.push([covered, start]);
+      covered = Math.max(covered, end);
+    }
+    if (to - covered >= MIN_HOLE_SECONDS) found.push([covered, to]);
+    const previous = st.holes;
+    st.holes = found.reduce((list, [a, b]) => addInterval(list, a, b), subtractInterval(st.holes, from, to));
+    if (JSON.stringify(previous) === JSON.stringify(st.holes)) return;
+    const epochs = st.holes.map(([a, b]) => ({ epoch: timestampAtPlayerTime(st, a), duration: b - a }));
+    window.setTelemetryRecordingHoles?.(st.participationID, epochs);
   }
 
-  async function ensureBuffered(st, timestamp) {
-    const target = segmentAt(st, timestamp);
-    if (!target) return;
-    const targetIndex = st.segments.indexOf(target);
-    const targetOffset = timestamp - target.epoch;
-    const endTime = target.timelineStart + targetOffset + BUFFER_AHEAD_SECONDS;
-    const jobs = [];
-    for (let i = targetIndex; i < st.segments.length; i++) {
-      const segment = st.segments[i];
-      if (segment.timelineStart > endTime) break;
-      const from = i === targetIndex ? targetOffset : 0;
-      const to = Math.min(segment.duration, endTime - segment.timelineStart);
-      if (to < from) continue;
-      const firstWindow = Math.floor(from / WINDOW_SECONDS);
-      const lastWindow = Math.floor(Math.max(from, to - 0.001) / WINDOW_SECONDS);
-      for (let w = firstWindow; w <= lastWindow; w++) jobs.push([i, w]);
-    }
-    if (jobs.length === 0) return;
-    await ensureWindow(st, jobs[0][0], jobs[0][1]);
-    (async () => {
+  // Download [start, end) seconds of segment i and append it. Each request has its own
+  // AbortController so downloads nobody needs anymore can be cancelled (cancelStale).
+  function requestRange(st, i, start, end, kind) {
+    const segment = st.segments[i];
+    const controller = new AbortController();
+    const onDispose = () => controller.abort(st.signal.reason);
+    st.signal.addEventListener('abort', onDispose, { once: true });
+    const req = { from: segment.timelineStart + start, to: segment.timelineStart + end, controller, kind };
+    req.promise = (async () => {
       try {
-        for (const [i, w] of jobs.slice(1)) await ensureWindow(st, i, w);
-      } catch (err) {
-        if (!st.signal.aborted) {
-          console.error('Error buffering ahead:', err);
-          setStatus(st.status, 'No se pudo cargar la siguiente parte de la grabación');
-        }
+        if (kind !== 'prefetch') setStatus(st.status, 'Cargando tramo de video...');
+        const url = getUrl(st.participationID, addSeconds(segment.start, start), end - start);
+        const parts = splitInitAndMedia(await fetchBytes(url, controller.signal));
+        // Once downloaded, always append: aborting mid-append would leave the SourceBuffer busy.
+        await enqueueAppend(st, async () => {
+          const sb = st.sourceBuffer;
+          if (!sameBytes(st.currentInit, parts.init)) {
+            const nextMime = codecString(parts.init);
+            try { sb.changeType(nextMime); }
+            catch (err) { console.warn('SourceBuffer.changeType failed for recording range', err); }
+            await appendBuffer(sb, parts.init, st.signal);
+            st.currentInit = parts.init;
+            st.mime = nextMime;
+          }
+          sb.timestampOffset = req.from;
+          await appendBuffer(sb, parts.media, st.signal);
+          recordHoles(st, req.from, req.to);
+        });
+        st.loaded = addInterval(st.loaded, req.from, req.to);
+      } finally {
+        st.pending = st.pending.filter(p => p !== req);
+        st.signal.removeEventListener('abort', onDispose);
+        if (!st.pending.some(p => p.kind !== 'prefetch')) clearLoadingStatus(st.status);
       }
     })();
+    st.pending.push(req);
+    return req;
   }
 
-  function trimBuffer(st) {
+  // Make sure playerTime is loaded, downloading `chunk` seconds from there if needed.
+  // Resolves to the end of the loaded run containing playerTime (null past the media end).
+  // Rejects with AbortError when the download was cancelled by a newer selection.
+  async function ensureAt(st, playerTime, chunk, kind) {
+    const runEnd = loadedRunEnd(st, playerTime);
+    if (runEnd !== null) return runEnd;
+    const i = segmentIndexAtPlayer(st, playerTime);
+    if (i < 0) return null;
+    const pending = st.pending.find(p => playerTime >= p.from && playerTime < p.to);
+    if (pending) {
+      if (kind !== 'prefetch') pending.kind = kind;
+      await pending.promise;
+      return loadedRunEnd(st, playerTime);
+    }
+    const segment = st.segments[i];
+    // MediaMTX only takes whole-second offsets from the listed start (see addSeconds).
+    // The epsilon absorbs float error (1304.734 - 582.734 = 721.999…) at range boundaries.
+    const start = Math.floor(playerTime - segment.timelineStart + 1e-6);
+    const nextBoundary = [...st.loaded.map(r => r[0]), ...st.pending.map(p => p.from)]
+      .filter(t => t > playerTime && t < segment.timelineStart + segment.duration)
+      .reduce((a, b) => Math.min(a, b), Infinity) - segment.timelineStart;
+    const end = Math.min(start + chunk, segment.duration, nextBoundary);
+    await requestRange(st, i, start, end, kind).promise;
+    return loadedRunEnd(st, playerTime);
+  }
+
+  // Cancel every download that does not cover playerTime (a new selection supersedes them).
+  function cancelStale(st, playerTime) {
+    for (const p of st.pending) {
+      if (!(playerTime >= p.from && playerTime < p.to)) p.controller.abort(new DOMException('Superseded', 'AbortError'));
+    }
+  }
+
+  // Read ahead only while playing; a paused reviewer jumping between windows downloads
+  // just what each jump needs.
+  async function prefetch(st) {
+    if (st.prefetching) return;
+    st.prefetching = true;
+    try {
+      while (!st.signal.aborted && !st.video.paused && st.followVideo) {
+        const now = st.video.currentTime || 0;
+        const runEnd = loadedRunEnd(st, now);
+        if (runEnd === null || runEnd - now >= BUFFER_AHEAD_SECONDS) break;
+        if (await ensureAt(st, runEnd, PREFETCH_CHUNK_SECONDS, 'prefetch') === null) break;
+      }
+    } catch (err) {
+      if (!st.signal.aborted && err?.name !== 'AbortError') console.warn('Unable to read ahead:', err);
+    } finally {
+      st.prefetching = false;
+    }
+  }
+
+  function removeRange(st, from, to) {
     const sb = st.sourceBuffer;
-    if (!sb || sb.updating || sb.buffered.length === 0) return;
-    const cutoff = (st.video.currentTime || 0) - KEEP_BEHIND_SECONDS;
-    if (cutoff <= 0 || cutoff <= (st.lastTrimmed || 0) + WINDOW_SECONDS) return;
-    const end = Math.min(cutoff, sb.buffered.end(0));
-    if (end <= 0) return;
-    enqueueAppend(st, () => new Promise((resolve, reject) => {
-      if (st.signal.aborted) { reject(st.signal.reason); return; }
+    return enqueueAppend(st, () => new Promise((resolve, reject) => {
       const onEnd = () => { cleanup(); resolve(); };
       const onError = () => { cleanup(); reject(new Error('SourceBuffer remove failed')); };
       const cleanup = () => { sb.removeEventListener('updateend', onEnd); sb.removeEventListener('error', onError); };
       sb.addEventListener('updateend', onEnd, { once: true });
       sb.addEventListener('error', onError, { once: true });
-      st.lastTrimmed = end;
-      try { sb.remove(0, end); } catch (err) { cleanup(); reject(err); }
+      try { sb.remove(from, to); } catch (err) { cleanup(); reject(err); }
     })).then(() => {
-      for (let i = 0; i < st.segments.length; i++) {
-        const segment = st.segments[i];
-        const count = Math.ceil(segment.duration / WINDOW_SECONDS);
-        for (let w = 0; w < count; w++) {
-          if (segment.timelineStart + Math.min(segment.duration, (w + 1) * WINDOW_SECONDS) <= end)
-            st.loadedWindows.delete(windowKey(i, w));
-        }
-      }
-    }).catch(err => { if (!st.signal.aborted) console.warn('Unable to trim video buffer:', err); });
+      // remove() also drops frames up to the next keyframe after `to`: treat that as unloaded too.
+      st.loaded = subtractInterval(st.loaded, from, to + KEYFRAME_SLACK_SECONDS);
+    });
+  }
+
+  // Keep only [now - KEEP_BEHIND, now + BUFFER_AHEAD + one chunk]. Jumping around the
+  // recording otherwise leaves stale ranges ahead of the playhead until the quota runs out.
+  function trimBuffer(st) {
+    const sb = st.sourceBuffer;
+    // While a chart selection is pending the playhead is stale: do not trim around it.
+    if (!sb || sb.updating || st.trimming || !st.followVideo) return;
+    const now = st.video.currentTime || 0;
+    const keepFrom = now - KEEP_BEHIND_SECONDS;
+    const keepTo = now + BUFFER_AHEAD_SECONDS + PREFETCH_CHUNK_SECONDS;
+    const cuts = [];
+    for (let i = 0; i < sb.buffered.length; i++) {
+      const start = sb.buffered.start(i);
+      const end = sb.buffered.end(i);
+      if (Math.min(end, keepFrom) - start >= TRIM_MIN_SECONDS) cuts.push([start, Math.min(end, keepFrom)]);
+      if (end - Math.max(start, keepTo) >= TRIM_MIN_SECONDS) cuts.push([Math.max(start, keepTo), end]);
+    }
+    if (cuts.length === 0) return;
+    st.trimming = true;
+    Promise.all(cuts.map(([from, to]) => removeRange(st, from, to)))
+      .catch(err => { if (!st.signal.aborted) console.warn('Unable to trim video buffer:', err); })
+      .finally(() => { st.trimming = false; });
+  }
+
+  // Start of the first stretch at or after playerTime with at least half a second of media.
+  function playableFrom(video, playerTime) {
+    for (let i = 0; i < video.buffered.length; i++) {
+      const from = Math.max(video.buffered.start(i), playerTime);
+      if (video.buffered.end(i) - from >= 0.5) return from;
+    }
+    return null;
+  }
+
+  // Recordings can lack video inside a listed segment and consecutive segments leave tiny
+  // gaps. Load forward from playerTime until media resumes; null when nothing plays within
+  // HOLE_SEARCH_SECONDS.
+  async function nextPlayableTime(st, playerTime) {
+    let t = playerTime;
+    while (t < playerTime + HOLE_SEARCH_SECONDS) {
+      const runEnd = await ensureAt(st, t, PREFETCH_CHUNK_SECONDS, 'need');
+      if (runEnd === null) return null;
+      const resume = playableFrom(st.video, playerTime);
+      if (resume !== null && resume < runEnd) return resume;
+      t = runEnd;
+    }
+    return null;
   }
 
   function publishSegments(participationID, segments) {
@@ -372,7 +492,7 @@
       }));
       publishSegments(participationID, segments);
 
-      const firstDuration = Math.min(WINDOW_SECONDS, segments[0].duration);
+      const firstDuration = Math.min(SEEK_CHUNK_SECONDS, segments[0].duration);
       const first = splitInitAndMedia(
         await fetchBytes(getUrl(participationID, segments[0].start, firstDuration), signal)
       );
@@ -386,9 +506,10 @@
 
       const mediaSource = new MediaSource();
       const objectUrl = URL.createObjectURL(mediaSource);
+      // followVideo: the timeline mirrors the player only while it shows what the user picked.
       const st = { segments, mediaSource, sourceBuffer: null, objectUrl, video, signal,
-        mime, currentInit: null, loadedWindows: new Set(), pendingWindows: new Map(),
-        appendQueue: Promise.resolve(), status, participationID };
+        mime, currentInit: null, loaded: [], pending: [], holes: [],
+        appendQueue: Promise.resolve(), status, participationID, followVideo: true, seekToken: 0 };
       states.set(participationID, st);
       video.src = objectUrl;
 
@@ -413,47 +534,81 @@
         await appendBuffer(sb, first.init, signal);
         sb.timestampOffset = segments[0].timelineStart;
         await appendBuffer(sb, first.media, signal);
+        recordHoles(st, 0, firstDuration);
       });
-      st.loadedWindows.add(windowKey(0, 0));
+      st.loaded = addInterval(st.loaded, 0, firstDuration);
 
       video.classList.remove('hidden');
       renderPlaybackSummary(container, segments);
-      const ensureForCurrentTime = () => {
-        const playerTime = video.currentTime || 0;
-        const timestamp = timestampAtPlayerTime(st, playerTime);
-        if (timestamp !== null) ensureBuffered(st, timestamp).then(() => {
-          if (!signal.aborted && !isPlayerTimeBuffered(video, playerTime)) {
-            video.pause();
-            setStatus(status, 'Sin video en este punto');
+      const showNotice = message => {
+        setStatus(status, message);
+        setTimeout(() => { if (status.title === message) setStatus(status, ''); }, 6000);
+      };
+      // Skip stretches without video instead of stalling on them. Only while the video
+      // drives the timeline: a pending chart selection decides on its own (seekRecording).
+      const recoverPlayback = async () => {
+        const from = video.currentTime || 0;
+        if (st.recovering || !st.followVideo || signal.aborted || playableFrom(video, from) === from) return;
+        st.recovering = true;
+        try {
+          const resume = await nextPlayableTime(st, from);
+          if (signal.aborted || !st.followVideo || Math.abs((video.currentTime || 0) - from) > 0.5) return;
+          if (resume === null) {
+            if (from < mediaSource.duration - 0.5) {
+              video.pause();
+              setStatus(status, 'Sin video en este punto');
+            }
+            return;
           }
+          if (resume <= from) return;
+          if (resume - from >= 1) {
+            showNotice(`Sin video ${formatLocalTime(timestampAtPlayerTime(st, from))}–${formatLocalTime(timestampAtPlayerTime(st, resume))}, omitido`);
+          }
+          video.currentTime = resume;
+        } catch (err) {
+          if (!signal.aborted && err?.name !== 'AbortError') { console.error('Error skipping recording gap:', err); setStatus(status, 'No se pudo cargar esta parte de la grabación'); }
+        } finally {
+          st.recovering = false;
+        }
+      };
+      const ensureForCurrentTime = () => {
+        // A pending chart selection owns loading (seekRecording); the playhead is stale.
+        if (!st.followVideo) return;
+        const playerTime = video.currentTime || 0;
+        ensureAt(st, playerTime, SEEK_CHUNK_SECONDS, 'seek').then(runEnd => {
+          if (signal.aborted || runEnd === null) return;
+          if (!isPlayerTimeBuffered(video, playerTime)) recoverPlayback();
+          else prefetch(st);
         }).catch(err => {
-          if (!signal.aborted) { console.error('Error buffering recording window:', err); setStatus(status, 'No se pudo cargar esta parte de la grabación'); }
+          if (!signal.aborted && err?.name !== 'AbortError') { console.error('Error buffering recording:', err); setStatus(status, 'No se pudo cargar esta parte de la grabación'); }
         });
         trimBuffer(st);
       };
-      st.ensureForCurrentTime = ensureForCurrentTime;
-      video.addEventListener('timeupdate', () => {
+      video.addEventListener('waiting', recoverPlayback, { signal });
+      const syncTimeline = () => {
         ensureForCurrentTime();
+        if (!st.followVideo) return;
         const timestamp = timestampAtPlayerTime(st, video.currentTime || 0);
         if (Number.isFinite(timestamp) && window.setTelemetrySelection) {
           window.setTelemetrySelection(participationID, timestamp);
           updatePosition(participationID, timestamp, video);
         }
-      }, { signal });
-      video.addEventListener('seeked', () => {
+      };
+      video.addEventListener('timeupdate', syncTimeline, { signal });
+      video.addEventListener('seeked', syncTimeline, { signal });
+      // Playing or scrubbing the player hands control of the timeline back to the video.
+      const followVideo = () => { st.followVideo = true; };
+      video.addEventListener('play', followVideo, { signal });
+      video.addEventListener('seeking', () => {
+        followVideo();
+        cancelStale(st, video.currentTime || 0);
         ensureForCurrentTime();
-        const timestamp = timestampAtPlayerTime(st, video.currentTime || 0);
-        if (Number.isFinite(timestamp) && window.setTelemetrySelection) {
-          window.setTelemetrySelection(participationID, timestamp);
-          updatePosition(participationID, timestamp, video);
-        }
       }, { signal });
-      video.addEventListener('seeking', ensureForCurrentTime, { signal });
+      video.addEventListener('playing', () => prefetch(st), { signal });
       const initialTimestamp = timestampAtPlayerTime(st, video.currentTime || 0);
       if (Number.isFinite(initialTimestamp)) window.setTelemetrySelection?.(participationID, initialTimestamp);
       updatePosition(participationID, initialTimestamp, video);
       setStatus(status, '');
-      ensureBuffered(st, segments[0].epoch).catch(() => {});
     } catch (err) {
       if (signal.aborted) return;
       console.error('Error loading recordings:', err);
@@ -465,7 +620,7 @@
   // Fallback for browsers without MSE support: one button per segment (native player).
   function setupFallback(participationID, segments, container, video, status) {
     setStatus(status, 'Reproductor combinado no soportado; mostrando grabaciones individuales.');
-    states.set(participationID, { segments, fallback: true, video });
+    states.set(participationID, { segments, fallback: true, video, seekToken: 0 });
     publishSegments(participationID, segments);
     if (!container) return;
     container.innerHTML = '';
@@ -512,7 +667,8 @@
         video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + Number(button.dataset.videoStep)));
       }, { signal }));
       dialog?.querySelector('[data-video-speed]')?.addEventListener('change', event => {
-        video.playbackRate = Number(event.target.value);
+        // defaultPlaybackRate survives src changes (fallback player swaps segments).
+        video.defaultPlaybackRate = video.playbackRate = Number(event.target.value);
       }, { signal });
     }
   };
@@ -541,8 +697,15 @@
     if (!st || !st.video) return;
     const segment = segmentAt(st, unixTs);
     const status = document.getElementById(`telemetry-status-${participationID}`);
+    // Keep the selected instant on the timeline even if the player never gets there.
+    const token = ++st.seekToken;
+    st.followVideo = false;
+    const holdSelection = message => {
+      st.video.pause();
+      setStatus(status, message);
+    };
     if (!segment) {
-      setStatus(status, 'No hay video en el instante seleccionado. La franja rayada de la línea de tiempo indica este hueco.');
+      holdSelection('Sin video en este instante');
       return;
     }
     setStatus(status, '');
@@ -555,17 +718,20 @@
       return;
     }
     const targetTime = segment.timelineStart + (unixTs - segment.epoch);
+    cancelStale(st, targetTime);
     try {
-      await ensureBuffered(st, unixTs);
+      await ensureAt(st, targetTime, SEEK_CHUNK_SECONDS, 'seek');
+      // A newer selection, or the user driving the player, supersedes this request.
+      if (token !== st.seekToken || st.followVideo) return;
       if (!isPlayerTimeBuffered(st.video, targetTime)) {
-        st.video.pause();
-        setStatus(status, 'Sin video en este punto');
+        holdSelection('Sin video en este punto');
         return;
       }
+      st.followVideo = true;
       await seekVideo(st.video, targetTime);
       setStatus(status, '');
     } catch (err) {
-      if (!st.signal.aborted) setStatus(status, 'No se pudo cargar esta parte de la grabación');
+      if (!st.signal.aborted && token === st.seekToken && !st.followVideo) holdSelection('No se pudo cargar el video');
     }
   };
 })();

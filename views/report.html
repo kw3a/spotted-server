@@ -57,7 +57,7 @@
                             <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
                         </select>
                     </label>
-                    <span id="telemetry-status-{{.ParticipationID}}" role="status" aria-live="polite" class="flex h-8 shrink-0 items-center justify-end gap-2 overflow-hidden text-xs text-shark-300" style="width: 7rem" title="">
+                    <span id="telemetry-status-{{.ParticipationID}}" role="status" aria-live="polite" class="flex h-8 shrink-0 items-center gap-2 overflow-hidden text-xs text-shark-300" style="flex-basis: 100%" title="">
                         <span data-status-spinner class="loader shrink-0" aria-hidden="true" style="display: none"></span>
                         <span data-status-message class="min-w-0 truncate"></span>
                     </span>
@@ -91,9 +91,10 @@
                 window.disposeKeystrokeReport(participationID);
                 dialog.remove();
             }, { once: true });
+            // The content fills the dialog, so only backdrop clicks target it directly.
+            // (Keyboard-activated buttons report clientX/Y = 0 and used to close the modal.)
             dialog.addEventListener('click', event => {
-                const bounds = dialog.getBoundingClientRect();
-                if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
+                if (event.target === dialog) dialog.close();
             });
             window.setupTelemetryModal(participationID, `telemetry-recordings-${participationID}`, `telemetry-video-${participationID}`, `telemetry-status-${participationID}`);
         })();

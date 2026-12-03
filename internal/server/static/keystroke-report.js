@@ -31,13 +31,44 @@
         return `${range} · ${point.strokeCount} teclas · ${metric} · ${coverage}`;
     }
 
-    function setSelection(participationID, timestamp, source) {
+    const containsAt = timestamp => point => timestamp >= point.startAt && timestamp < windowEnd(point);
+
+    // Windows may overlap (older reports use sliding 3-minute windows), so the selected
+    // window is tracked by index: keep it while it still contains the instant, otherwise
+    // take the most recent window that does.
+    function windowIndexAt(state, timestamp) {
+        const current = state.results[state.selectedIndex];
+        if (current && containsAt(timestamp)(current)) return state.selectedIndex;
+        return state.results.findLastIndex(containsAt(timestamp));
+    }
+
+    // Recorded segments minus the stretches the player found without picture.
+    function subtractHoles(segments, holes) {
+        const result = [];
+        for (const segment of segments) {
+            let start = segment.epoch;
+            const end = segment.epoch + segment.duration;
+            for (const hole of holes) {
+                const holeEnd = hole.epoch + hole.duration;
+                if (holeEnd <= start || hole.epoch >= end) continue;
+                if (hole.epoch > start) result.push({ epoch: start, duration: hole.epoch - start });
+                start = Math.max(start, holeEnd);
+            }
+            if (end > start) result.push({ epoch: start, duration: end - start });
+        }
+        return result;
+    }
+
+    function setSelection(participationID, timestamp, source, index) {
         const state = states.get(participationID);
         if (!state || !Number.isFinite(timestamp)) return;
         state.selectedAt = timestamp;
-        const { segments, selection, svg, xFor } = state;
-        const point = state.results.find(point => timestamp >= point.startAt && timestamp < windowEnd(point));
-        if (selection) selection.textContent = selectedMessage(point, segments);
+        state.selectedIndex = Number.isInteger(index) && index >= 0 ? index : windowIndexAt(state, timestamp);
+        const { coverage, selection, svg, xFor } = state;
+        const point = state.results[state.selectedIndex];
+        // Called on every timeupdate; only touch the aria-live region when the text changes.
+        const message = selectedMessage(point, coverage);
+        if (selection && selection.textContent !== message) selection.textContent = message;
         if (!svg) return;
         const cursor = svg.querySelector('.timeline-cursor');
         if (cursor) {
@@ -47,9 +78,7 @@
             cursor.classList.remove('hidden');
         }
         svg.querySelectorAll('.ks-window').forEach(el => {
-            const start = Number(el.dataset.start);
-            const end = Number(el.dataset.end);
-            const selected = timestamp >= start && timestamp < end;
+            const selected = Number(el.dataset.index) === state.selectedIndex;
             el.classList.toggle('is-selected', selected);
             const bar = el.querySelector('.ks-bar');
             if (bar) {
@@ -93,6 +122,8 @@
         const existing = states.get(participationID);
         const knownSegments = existing?.segments || window.getTelemetryRecordingSegments?.(participationID) || [];
         const segments = knownSegments.filter(s => Number.isFinite(s.epoch) && Number.isFinite(s.duration));
+        const holes = existing?.holes || [];
+        const coverage = subtractHoles(segments, holes);
         const pointsStart = Math.min(...results.map(r => r.startAt));
         const pointsEnd = Math.max(...results.map(windowEnd));
         const t0 = Math.min(pointsStart, ...(segments.map(s => s.epoch)));
@@ -156,7 +187,7 @@
             const barY = plotBottom - barHeight;
             const status = point.isInsufficient ? 'Datos insuficientes' : point.isProfile ? 'Referencia provisional' : point.isSuspicious ? 'Sobre el umbral 0.8' : 'Bajo el umbral 0.8';
             const color = point.isInsufficient ? '#94a3b8' : point.isProfile ? '#60a5fa' : point.isSuspicious ? '#dc2626' : '#16a34a';
-            html += `<g class="ks-window cursor-pointer" data-start="${point.startAt}" data-end="${end}" tabindex="0" role="button" aria-label="Ventana ${index + 1}, ${formatTime(point.startAt, true)}, ${status}">`;
+            html += `<g class="ks-window cursor-pointer" data-index="${index}" data-start="${point.startAt}" data-end="${end}" tabindex="0" role="button" aria-label="Ventana ${index + 1}, ${formatTime(point.startAt, true)}, ${status}">`;
             html += `<title>${formatTime(point.startAt, true)}–${formatTime(end, true)} · ${point.strokeCount} teclas · SMD ${Number(point.score || 0).toFixed(2)} · ${status}</title>`;
             html += `<rect x="${windowX}" y="${padding.top}" width="${windowWidth}" height="${telemetryY + trackHeight - padding.top}" fill="transparent"/>`;
             if (point.isInsufficient) {
@@ -178,6 +209,11 @@
             html += `<rect x="${x}" y="${coverageY}" width="${segmentWidth}" height="${trackHeight}" fill="#2563eb"/>`;
             html += '</g>';
         });
+        holes.forEach(hole => {
+            const x = xFor(hole.epoch);
+            const holeWidth = Math.max(0, xFor(hole.epoch + hole.duration) - x);
+            html += `<rect x="${x}" y="${coverageY}" width="${holeWidth}" height="${trackHeight}" fill="url(#${patternID})" pointer-events="none"><title>Sin imagen: ${formatTime(hole.epoch, true)}–${formatTime(hole.epoch + hole.duration, true)}</title></rect>`;
+        });
         if (!segments.length) html += `<text x="${padding.left + chartWidth / 2}" y="${coverageY + trackHeight / 2}" dominant-baseline="middle" text-anchor="middle" class="text-xs" fill="#64748b">${segmentsResolved.has(participationID) ? 'Sin grabación disponible.' : 'Cargando disponibilidad de video…'}</text>`;
         const cursorX = Number.isFinite(selectedAt) ? xFor(selectedAt) : -width;
         html += `<line class="timeline-cursor${Number.isFinite(selectedAt) ? '' : ' hidden'}" x1="${cursorX}" x2="${cursorX}" y1="${padding.top}" y2="${coverageY + trackHeight}" stroke="#0f172a" stroke-width="${strokeWidth}" stroke-dasharray="${strokeWidth * 3} ${strokeWidth * 2}" pointer-events="none"/>`;
@@ -185,9 +221,21 @@
         container.innerHTML = html;
 
         const svg = container.querySelector('svg');
-        const state = { config, segments, results, selectedAt, selection, svg, xFor, strokeWidth, observer: existing?.observer };
+        const state = { config, segments, holes, coverage, results, selectedAt, selectedIndex: existing?.selectedIndex ?? -1, selection, svg, xFor, strokeWidth, observer: existing?.observer };
         states.set(participationID, state);
-        const activate = event => setSelection(participationID, Number(event.currentTarget.dataset.start), 'chart');
+        const activate = event => {
+            const el = event.currentTarget;
+            const start = Number(el.dataset.start);
+            let timestamp = start;
+            // A video segment can span many windows: seek to the clicked instant, not its start.
+            const ctm = svg.getScreenCTM();
+            if (event.type === 'click' && el.classList.contains('video-segment') && ctm) {
+                const x = new DOMPoint(event.clientX, event.clientY).matrixTransform(ctm.inverse()).x;
+                const clicked = t0 + ((x - padding.left) / chartWidth) * timeSpan;
+                timestamp = Math.min(Math.max(clicked, start), Number(el.dataset.end) - 0.001);
+            }
+            setSelection(participationID, timestamp, 'chart', el.dataset.index === undefined ? undefined : Number(el.dataset.index));
+        };
         svg.querySelectorAll('.ks-window, .video-segment').forEach(el => {
             el.addEventListener('click', activate);
             el.addEventListener('keydown', event => {
@@ -197,7 +245,7 @@
                 }
             });
         });
-        if (Number.isFinite(selectedAt)) setSelection(participationID, selectedAt, 'render');
+        if (Number.isFinite(selectedAt)) setSelection(participationID, selectedAt, 'render', state.selectedIndex);
     }
 
     window.renderKeystrokeReport = config => {
@@ -227,16 +275,28 @@
         state.segments = segments;
         render(state.config);
     };
+    window.setTelemetryRecordingHoles = (participationID, holes) => {
+        const state = states.get(participationID);
+        if (!state) return;
+        state.holes = holes;
+        render(state.config);
+    };
     window.setTelemetrySelection = (participationID, timestamp) => setSelection(participationID, timestamp, 'video');
     window.stepTelemetryWindow = (participationID, direction) => {
         const state = states.get(participationID);
         if (!state) return;
         const current = state.selectedAt;
-        const index = state.results.findIndex(point => current >= point.startAt && current < windowEnd(point));
-        const target = direction === 'deviation'
-            ? state.results.find(point => point.startAt > (current ?? -Infinity) && point.isSuspicious)
-            : state.results[index < 0 ? 0 : index + direction];
-        if (target) setSelection(participationID, target.startAt, 'chart');
+        const index = Number.isFinite(current) ? windowIndexAt(state, current) : -1;
+        let targetIndex;
+        if (direction === 'deviation') {
+            targetIndex = state.results.findIndex((point, i) => (index >= 0 ? i > index : point.startAt > (current ?? -Infinity)) && point.isSuspicious);
+        } else if (index >= 0) targetIndex = index + direction;
+        else if (!Number.isFinite(current)) targetIndex = 0;
+        // The cursor can sit between windows (e.g. driven by the video): step to the neighbour.
+        else if (direction > 0) targetIndex = state.results.findIndex(point => point.startAt > current);
+        else targetIndex = state.results.findLastIndex(point => windowEnd(point) <= current);
+        const target = state.results[targetIndex];
+        if (target) setSelection(participationID, target.startAt, 'chart', targetIndex);
         else if (state.selection) state.selection.textContent = direction === 'deviation' ? 'No hay más ventanas fuera del umbral.' : 'No hay más ventanas en esta dirección.';
     };
 })();
