@@ -48,7 +48,29 @@
             <section aria-labelledby="recording-heading-{{.ParticipationID}}" class="col-span-5 flex min-h-0 min-w-0 flex-col gap-3 border-l border-shark-700 pl-5">
                 <h3 id="recording-heading-{{.ParticipationID}}" class="shrink-0 text-sm font-semibold text-white">Grabación</h3>
                 <div class="min-h-0 flex-1 overflow-hidden rounded-lg bg-black">
-                    <video id="telemetry-video-{{.ParticipationID}}" controls class="hidden h-full max-h-full w-full min-w-0 max-w-full object-contain"></video>
+                    <video id="telemetry-video-{{.ParticipationID}}" class="hidden h-full max-h-full w-full min-w-0 max-w-full cursor-pointer object-contain"></video>
+                </div>
+                <!-- Always-visible controls (the browser's own auto-hide); native ones only in fullscreen. -->
+                <div data-video-controls class="hidden shrink-0 items-center gap-2 rounded-lg border border-shark-700 bg-shark-800 px-2 py-1 text-xs text-shark-200">
+                    <button type="button" data-video-play aria-label="Reproducir" title="Reproducir"
+                        class="shrink-0 rounded p-1 hover:bg-shark-700 focus-visible:outline-2 focus-visible:outline-blue-400">
+                        <svg data-icon-play aria-hidden="true" class="size-5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+                        <svg data-icon-pause aria-hidden="true" class="hidden size-5" fill="currentColor" viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z" /></svg>
+                    </button>
+                    <span data-video-time class="shrink-0 px-1 font-mono tabular-nums">0:00 / 0:00</span>
+                    <input type="range" data-video-seek min="0" max="0" step="0.1" value="0" aria-label="Posición en la grabación"
+                        class="h-2 min-w-0 flex-1 cursor-pointer" style="accent-color: #3b82f6">
+                    <button type="button" data-video-mute aria-label="Silenciar" title="Silenciar"
+                        class="shrink-0 rounded p-1 hover:bg-shark-700 focus-visible:outline-2 focus-visible:outline-blue-400">
+                        <svg data-icon-volume aria-hidden="true" class="size-5" fill="currentColor" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4M14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6" /></svg>
+                        <svg data-icon-muted aria-hidden="true" class="hidden size-5" fill="currentColor" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm18.7 1.1-1.4-1.4L18 11l-2.3-2.3-1.4 1.4 2.3 2.3-2.3 2.3 1.4 1.4L18 13.8l2.3 2.3 1.4-1.4-2.3-2.3z" /></svg>
+                    </button>
+                    <input type="range" data-video-volume min="0" max="1" step="0.05" value="1" aria-label="Volumen"
+                        class="h-2 w-16 shrink-0 cursor-pointer" style="accent-color: #3b82f6">
+                    <button type="button" data-video-fullscreen aria-label="Pantalla completa" title="Pantalla completa"
+                        class="shrink-0 rounded p-1 hover:bg-shark-700 focus-visible:outline-2 focus-visible:outline-blue-400">
+                        <svg aria-hidden="true" class="size-5" fill="currentColor" viewBox="0 0 24 24"><path d="M5 5h5v2H7v3H5zm9 0h5v5h-2V7h-3zM5 14h2v3h3v2H5zm12 0h2v5h-5v-2h3z" /></svg>
+                    </button>
                 </div>
                 <div class="flex shrink-0 flex-wrap items-center gap-2 text-xs">
                     <button type="button" data-video-step="-10" class="rounded-lg border border-shark-600 px-3 py-2 hover:bg-shark-800">−10 s</button>

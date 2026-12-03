@@ -1025,7 +1025,7 @@
     if (prev && prev.objectUrl) URL.revokeObjectURL(prev.objectUrl);
     states.delete(participationID);
     if (container) container.innerHTML = '';
-    video.classList.add('hidden');
+    setVideoVisible(video, false);
     setStatus(status, 'Cargando grabación...');
 
     try {
@@ -1078,7 +1078,7 @@
       states.set(participationID, st);
       await attachMediaSource(st);
 
-      video.classList.remove('hidden');
+      setVideoVisible(video, true);
       renderPlaybackSummary(container, segments);
       const showNotice = message => {
         setStatus(status, message);
@@ -1248,6 +1248,111 @@
     container.appendChild(message);
   }
 
+  // --- Player controls ---
+  // The browser's own controls fade out while playing; the reviewer needs them in sight.
+  // An always-visible bar under the video replaces them, except in fullscreen.
+  function videoControls(video) {
+    return video.closest('dialog')?.querySelector('[data-video-controls]') || null;
+  }
+
+  function setVideoVisible(video, visible) {
+    video.classList.toggle('hidden', !visible);
+    const bar = videoControls(video);
+    bar?.classList.toggle('hidden', !visible);
+    bar?.classList.toggle('flex', visible);
+  }
+
+  function formatClock(seconds) {
+    const s = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const ss = String(s % 60).padStart(2, '0');
+    return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+  }
+
+  function setupVideoControls(video, signal) {
+    const bar = videoControls(video);
+    if (!bar) return;
+    const q = selector => bar.querySelector(selector);
+    const play = q('[data-video-play]');
+    const seek = q('[data-video-seek]');
+    const time = q('[data-video-time]');
+    const mute = q('[data-video-mute]');
+    const volume = q('[data-video-volume]');
+    const fullscreen = q('[data-video-fullscreen]');
+    const on = (target, type, handler) => target?.addEventListener(type, handler, { signal });
+    let dragging = false;
+
+    const duration = () => (Number.isFinite(video.duration) ? video.duration : 0);
+    const renderTime = () => {
+      if (!dragging) seek.value = String(video.currentTime || 0);
+      time.textContent = `${formatClock(dragging ? Number(seek.value) : video.currentTime)} / ${formatClock(duration())}`;
+    };
+    const renderDuration = () => { seek.max = String(duration()); renderTime(); };
+    const renderPlay = () => {
+      const playing = !video.paused;
+      q('[data-icon-play]').classList.toggle('hidden', playing);
+      q('[data-icon-pause]').classList.toggle('hidden', !playing);
+      const label = playing ? 'Pausar' : 'Reproducir';
+      play.setAttribute('aria-label', label);
+      play.title = label;
+    };
+    const renderVolume = () => {
+      const silent = video.muted || video.volume === 0;
+      q('[data-icon-volume]').classList.toggle('hidden', silent);
+      q('[data-icon-muted]').classList.toggle('hidden', !silent);
+      const label = silent ? 'Activar sonido' : 'Silenciar';
+      mute.setAttribute('aria-label', label);
+      mute.title = label;
+      volume.value = String(video.muted ? 0 : video.volume);
+    };
+    const togglePlay = () => {
+      if (!duration()) return;
+      if (video.paused) video.play().catch(() => {});
+      else video.pause();
+    };
+
+    on(play, 'click', togglePlay);
+    on(video, 'click', () => { if (!document.fullscreenElement) togglePlay(); });
+    on(video, 'play', renderPlay);
+    on(video, 'pause', renderPlay);
+    on(video, 'timeupdate', renderTime);
+    on(video, 'seeked', renderTime);
+    on(video, 'durationchange', renderDuration);
+    on(video, 'loadedmetadata', renderDuration);
+    on(video, 'emptied', () => { renderDuration(); renderPlay(); });
+    on(video, 'volumechange', renderVolume);
+    // While dragging only the label follows; the seek happens on release.
+    on(seek, 'input', () => { dragging = true; renderTime(); });
+    on(seek, 'change', () => {
+      dragging = false;
+      if (duration()) video.currentTime = Math.min(Number(seek.value), duration());
+      renderTime();
+    });
+    on(mute, 'click', () => {
+      if (video.muted || video.volume === 0) {
+        video.muted = false;
+        if (video.volume === 0) video.volume = 1;
+      } else {
+        video.muted = true;
+      }
+    });
+    on(volume, 'input', () => {
+      video.volume = Number(volume.value);
+      video.muted = video.volume === 0;
+    });
+    on(fullscreen, 'click', () => {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else video.requestFullscreen?.().catch(() => {});
+    });
+    // Fullscreen: the browser's controls (auto-hiding there is fine).
+    on(document, 'fullscreenchange', () => { video.controls = document.fullscreenElement === video; });
+    video.controls = false;
+    renderDuration();
+    renderPlay();
+    renderVolume();
+  }
+
   window.setupTelemetryModal = function (participationID, containerId, videoId, statusId) {
     const container = document.getElementById(containerId);
     const video = document.getElementById(videoId);
@@ -1256,6 +1361,7 @@
       loadRecordings(participationID, container, video, status);
       const dialog = video.closest('dialog');
       const signal = loads.get(participationID)?.signal;
+      setupVideoControls(video, signal);
       dialog?.querySelectorAll('[data-video-step]').forEach(button => button.addEventListener('click', () => {
         if (!Number.isFinite(video.duration)) return;
         video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + Number(button.dataset.videoStep)));
