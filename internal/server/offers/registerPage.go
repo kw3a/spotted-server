@@ -18,6 +18,12 @@ type RegisterOfferData struct {
 	Companies []shared.Company
 	Offers    []shared.Offer
 	Languages []shared.Language
+	// Memory limit slider bounds, in MB.
+	MinMemoryMB  int
+	MaxMemoryMB  int
+	StepMemoryMB int
+	// Slider tick labels, in MB.
+	MemoryTicksMB []int
 }
 
 func CreateRegisterPage(
@@ -48,13 +54,25 @@ func CreateRegisterPage(
 			return
 		}
 		data := RegisterOfferData{
-			User:      user,
-			Companies: companies,
-			Languages: languages,
+			User:          user,
+			Companies:     companies,
+			Languages:     languages,
+			MinMemoryMB:   MinMemoryLimitMB,
+			MaxMemoryMB:   MaxMemoryLimitMB,
+			StepMemoryMB:  MemoryLimitStepMB,
+			MemoryTicksMB: memoryTicksMB(),
 		}
 		if err := templ.Render(w, "offerPage", data); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 	}
+}
+
+func memoryTicksMB() []int {
+	ticks := []int{}
+	for mb := MinMemoryLimitMB; mb <= MaxMemoryLimitMB; mb += MemoryLimitStepMB {
+		ticks = append(ticks, mb)
+	}
+	return ticks
 }

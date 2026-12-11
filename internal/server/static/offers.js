@@ -7,6 +7,8 @@ function updateInputNames() {
       `problems[${pIndex}][description]`;
     problem.querySelector("input[name^='problems'][name*='time_limit']").name =
       `problems[${pIndex}][time_limit]`;
+    problem.querySelector("input[name^='problems'][name*='memory_limit']").name =
+      `problems[${pIndex}][memory_limit]`;
 
     const testCases = problem.querySelectorAll(".tc");
     testCases.forEach((testCase, tcIndex) => {
@@ -26,6 +28,11 @@ function updateInputNames() {
   });
 }
 
+function updateMemoryLimitLabel(slider) {
+  const label = slider.parentElement.querySelector(".memory-limit-value");
+  if (label) label.textContent = slider.value;
+}
+
 function handleAddProblem(event) {
   event.preventDefault();
   const MAX_PROBLEMS = 5;
@@ -33,7 +40,10 @@ function handleAddProblem(event) {
   const currentProblems = problemsContainer.children.length;
   if (currentProblems < MAX_PROBLEMS) {
     const newProblem = problemsContainer.firstElementChild.cloneNode(true);
-    newProblem.querySelectorAll("input, textarea").forEach((field) => (field.value = ""));
+    newProblem.querySelectorAll("input, textarea").forEach((field) => {
+      field.value = field.type === "range" ? field.defaultValue : "";
+    });
+    newProblem.querySelectorAll("input[name*='memory_limit']").forEach(updateMemoryLimitLabel);
     problemsContainer.appendChild(newProblem);
     updateInputNames();
   } else {

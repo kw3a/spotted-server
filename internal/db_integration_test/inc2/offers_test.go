@@ -19,8 +19,8 @@ func TestRegisterOffer(t *testing.T) {
 			offer := shared.Offer{Title: "Developer", About: "About", Requirements: "Requirements", Benefits: "Benefits", MinWage: 100, MaxWage: 200, CompanyID: f.CompanyID}
 			quiz := shared.Quiz{Duration: 45, Languages: []int32{54, 62}}
 			problems := []shared.Problem{
-				{Title: "First", Description: "First description", TimeLimit: 1500, TestCases: []shared.TestCase{{Input: "1", Output: "2"}, {Input: "3", Output: "4"}}, Examples: []shared.Example{{Input: "5", Output: "6"}}},
-				{Title: "Second", Description: "Second description", TimeLimit: 2500, TestCases: []shared.TestCase{{Input: "7", Output: "8"}}, Examples: []shared.Example{{Input: "9", Output: "10"}}},
+				{Title: "First", Description: "First description", TimeLimit: 1500, MemoryLimit: 102400, TestCases: []shared.TestCase{{Input: "1", Output: "2"}, {Input: "3", Output: "4"}}, Examples: []shared.Example{{Input: "5", Output: "6"}}},
+				{Title: "Second", Description: "Second description", TimeLimit: 2500, MemoryLimit: 512000, TestCases: []shared.TestCase{{Input: "7", Output: "8"}}, Examples: []shared.Example{{Input: "9", Output: "10"}}},
 			}
 			switch name {
 			case "invalidLanguage":
@@ -81,6 +81,7 @@ func TestRegisterOffer(t *testing.T) {
 				require.True(t, ok)
 				require.Equal(t, expected.Description, got.Description)
 				require.Equal(t, expected.TimeLimit, got.TimeLimit)
+				require.Equal(t, expected.MemoryLimit, got.MemoryLimit)
 				cases := [][2]string{}
 				for _, c := range got.TestCases {
 					require.Equal(t, got.ID, c.ProblemID)

@@ -279,7 +279,7 @@ func (mysql *MysqlStorage) RegisterOffer(
 			Title:       problem.Title,
 			Description: problem.Description,
 			TimeLimit:   problem.TimeLimit,
-			MemoryLimit: 262144,
+			MemoryLimit: problem.MemoryLimit,
 		})
 		if err != nil {
 			return fmt.Errorf("error inserting problem: %w", err)

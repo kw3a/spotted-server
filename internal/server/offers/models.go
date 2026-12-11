@@ -9,7 +9,16 @@ import (
 )
 
 const availableLanguages = 6
-const memoryLimit = 262144
+
+// Memory limits (MB) accepted for a problem, in steps of MemoryLimitStepMB.
+// The lower bound leaves headroom for every supported language (Java, Node.js
+// and Python need the most); the upper bound is Judge0's default
+// MAX_MEMORY_LIMIT (512000 KB = 500 MB).
+const (
+	MinMemoryLimitMB  = 100
+	MaxMemoryLimitMB  = 500
+	MemoryLimitStepMB = 100
+)
 
 type OfferRegInput struct {
 	Offer    shared.Offer
@@ -42,6 +51,7 @@ type ProblemJ struct {
 	Title       string      `json:"title"`
 	Description string      `json:"description"`
 	TimeLimit   string      `json:"time_limit"`
+	MemoryLimit string      `json:"memory_limit"`
 	TestCases   []TestCaseJ `json:"test_cases"`
 	Examples    []ExampleJ  `json:"examples"`
 }
@@ -142,6 +152,14 @@ func ValidateProblem(p ProblemJ) (shared.Problem, error) {
 	} else if timeLimit < 500 || timeLimit > 2000 {
 		return shared.Problem{}, fmt.Errorf("el límite de tiempo debe estar entre 500 y 2000 ms")
 	}
+	memoryLimitMB, err := strconv.Atoi(p.MemoryLimit)
+	if err != nil {
+		return shared.Problem{}, fmt.Errorf("el límite de memoria debe ser un número")
+	} else if memoryLimitMB < MinMemoryLimitMB || memoryLimitMB > MaxMemoryLimitMB {
+		return shared.Problem{}, fmt.Errorf("el límite de memoria debe estar entre %d y %d MB", MinMemoryLimitMB, MaxMemoryLimitMB)
+	} else if memoryLimitMB%MemoryLimitStepMB != 0 {
+		return shared.Problem{}, fmt.Errorf("el límite de memoria debe ser múltiplo de %d MB", MemoryLimitStepMB)
+	}
 	tcs := []shared.TestCase{}
 	if len(p.TestCases) < 1 || len(p.TestCases) > 10 {
 		return shared.Problem{}, fmt.Errorf("debe haber entre 1 y 10 casos de prueba")
@@ -174,7 +192,7 @@ func ValidateProblem(p ProblemJ) (shared.Problem, error) {
 		Title:       p.Title,
 		Description: p.Description,
 		TimeLimit:   shared.IntToInt32(timeLimit),
-		MemoryLimit: memoryLimit,
+		MemoryLimit: shared.IntToInt32(memoryLimitMB * 1024),
 		Examples:    exs,
 		TestCases:   tcs,
 	}, nil

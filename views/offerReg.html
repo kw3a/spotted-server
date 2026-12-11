@@ -127,6 +127,17 @@
                     <span class="text-sm text-gray-400 absolute end-0 -bottom-6">2000 ms</span>
                     <span id="f-problem-time-limit-error" class="text-red-500 text-sm"></span>
                   </div>
+                  <div>
+                    <label class="block text-sm text-shark-200">
+                      Límite de memoria: <output class="memory-limit-value">300</output> MB
+                    </label>
+                    <input type="range" name="problems[0][memory_limit]" value="300" min="{{.MinMemoryMB}}"
+                      max="{{.MaxMemoryMB}}" step="{{.StepMemoryMB}}" oninput="updateMemoryLimitLabel(this)"
+                      class="w-full h-2 rounded-lg appearance-none cursor-pointer bg-gray-700" />
+                    <div class="flex justify-between text-sm text-gray-400">
+                      {{range .MemoryTicksMB}}<span>{{.}} MB</span>{{end}}
+                    </div>
+                  </div>
                 </section>
 
                 <div id="cases" class="flex flex-row">
