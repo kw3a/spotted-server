@@ -1,282 +1,404 @@
+// Offer registration form: dynamic problems/entries, live validation and submit state.
+
+const MAX_PROBLEMS = 5;
+const MIN_PROBLEMS = 1;
+const MIN_ENTRIES = 1;
+
+const form = () => document.getElementById("offer-form-container");
+const problemsContainer = () => document.getElementById("problems-container");
+
+let attemptedSubmit = false;
+let isDirty = false;
+let isSubmitting = false;
+
+/* ---------- Naming (json-enc-custom builds the JSON from these names) ---------- */
+
 function updateInputNames() {
-  const problems = document.querySelectorAll("#problems-container .problem");
+  const problems = problemsContainer().querySelectorAll(".problem");
   problems.forEach((problem, pIndex) => {
-    problem.querySelector("input[name^='problems'][name*='title']").name =
-      `problems[${pIndex}][title]`;
-    problem.querySelector("textarea[name^='problems'][name*='description']").name =
-      `problems[${pIndex}][description]`;
-    problem.querySelector("input[name^='problems'][name*='time_limit']").name =
-      `problems[${pIndex}][time_limit]`;
-    problem.querySelector("input[name^='problems'][name*='memory_limit']").name =
-      `problems[${pIndex}][memory_limit]`;
-
-    const testCases = problem.querySelectorAll(".tc");
-    testCases.forEach((testCase, tcIndex) => {
-      testCase.querySelector("textarea[name^='problems'][name*='test_cases'][name*='input']").name =
-        `problems[${pIndex}][test_cases][${tcIndex}][input]`;
-      testCase.querySelector("textarea[name^='problems'][name*='test_cases'][name*='output']").name =
-        `problems[${pIndex}][test_cases][${tcIndex}][output]`;
+    problem.querySelector(".problem-index").textContent = pIndex + 1;
+    problem.querySelectorAll("[data-field]").forEach((field) => {
+      if (!field.closest(".entry")) field.name = `problems[${pIndex}][${field.dataset.field}]`;
     });
 
-    const examples = problem.querySelectorAll(".ex");
-    examples.forEach((example, exIndex) => {
-      example.querySelector("textarea[name^='problems'][name*='examples'][name*='input']").name =
-        `problems[${pIndex}][examples][${exIndex}][input]`;
-      example.querySelector("textarea[name^='problems'][name*='examples'][name*='output']").name =
-        `problems[${pIndex}][examples][${exIndex}][output]`;
+    problem.querySelectorAll(".entry-group").forEach((group) => {
+      const kind = group.dataset.kind;
+      const entries = group.querySelectorAll(".entry");
+      entries.forEach((entry, eIndex) => {
+        entry.querySelector(".entry-label").textContent = `${group.dataset.label} ${eIndex + 1}`;
+        entry.querySelectorAll("[data-field]").forEach((field) => {
+          field.name = `problems[${pIndex}][${kind}][${eIndex}][${field.dataset.field}]`;
+        });
+        entry.querySelector(".delete-entry").disabled = entries.length <= MIN_ENTRIES;
+        entry.querySelector(".delete-entry").classList.toggle("invisible", entries.length <= MIN_ENTRIES);
+      });
+      group.querySelector(".entry-count").textContent = `${entries.length}/${group.dataset.max}`;
+      group.querySelector(".add-entry").disabled = entries.length >= Number(group.dataset.max);
     });
+
+    const deleteBtn = problem.querySelector(".delete-problem");
+    deleteBtn.classList.toggle("invisible", problems.length <= MIN_PROBLEMS);
   });
+
+  document.getElementById("add-problem").disabled = problems.length >= MAX_PROBLEMS;
+  document.getElementById("problem-count").textContent = `${problems.length}/${MAX_PROBLEMS}`;
+  updateSummary();
 }
 
-function updateMemoryLimitLabel(slider) {
-  const label = slider.parentElement.querySelector(".memory-limit-value");
-  if (label) label.textContent = slider.value;
+/* ---------- Problems ---------- */
+
+function newEntry() {
+  const entry = document.getElementById("tpl-entry").content.firstElementChild.cloneNode(true);
+  setupFields(entry);
+  return entry;
+}
+
+function newProblem() {
+  const problem = document.getElementById("tpl-problem").content.firstElementChild.cloneNode(true);
+  problem.querySelectorAll(".entry-group .entries").forEach((entries) => entries.appendChild(newEntry()));
+  setupFields(problem);
+  return problem;
 }
 
 function handleAddProblem(event) {
   event.preventDefault();
-  const MAX_PROBLEMS = 5;
-  const problemsContainer = document.getElementById("problems-container");
-  const currentProblems = problemsContainer.children.length;
-  if (currentProblems < MAX_PROBLEMS) {
-    const newProblem = problemsContainer.firstElementChild.cloneNode(true);
-    newProblem.querySelectorAll("input, textarea").forEach((field) => {
-      field.value = field.type === "range" ? field.defaultValue : "";
-    });
-    newProblem.querySelectorAll("input[name*='memory_limit']").forEach(updateMemoryLimitLabel);
-    problemsContainer.appendChild(newProblem);
-    updateInputNames();
-  } else {
-    showToast("No puedes agregar más de 5 problemas.");
+  const container = problemsContainer();
+  if (container.children.length >= MAX_PROBLEMS) {
+    showToast(`No puedes agregar más de ${MAX_PROBLEMS} problemas.`);
+    return;
   }
+  const problem = newProblem();
+  if (event.isTrusted) container.querySelectorAll(".problem").forEach((p) => setProblemOpen(p, false));
+  container.appendChild(problem);
+  updateInputNames();
+  if (event.isTrusted) {
+    isDirty = true;
+    problem.scrollIntoView({ behavior: "smooth", block: "start" });
+    problem.querySelector("[data-field='title']").focus({ preventScroll: true });
+  }
+}
+
+function hasContent(element) {
+  return Array.from(element.querySelectorAll("input[type='text'], textarea")).some((f) => f.value.trim() !== "");
 }
 
 function handleDeleteProblem(event) {
   event.preventDefault();
-  const MIN_PROBLEMS = 1;
   const problem = event.target.closest(".problem");
-  const problemsContainer = document.getElementById("problems-container");
-  const currentProblems = problemsContainer.children.length;
-  if (currentProblems > MIN_PROBLEMS) {
-    problem.remove();
-    updateInputNames();
-  } else {
+  if (problemsContainer().children.length <= MIN_PROBLEMS) {
     showToast("Debe haber al menos 1 problema.");
+    return;
   }
+  const index = problem.querySelector(".problem-index").textContent;
+  if (hasContent(problem) && !confirm(`¿Eliminar el problema ${index}? Se perderá todo su contenido.`)) return;
+  problem.remove();
+  updateInputNames();
 }
 
-function handleAddTestCase(event) {
+function toggleProblem(event, forceOpen) {
+  event.stopPropagation();
+  const problem = event.target.closest(".problem");
+  const open = forceOpen ?? isCollapsed(problem);
+  setProblemOpen(problem, open);
+  if (!open) keepHeaderInView(problem);
+}
+
+// Clicking anywhere on the header (except its input and buttons) toggles the problem.
+function onProblemHeaderClick(event) {
+  if (event.target.closest("input, button, textarea")) return;
+  toggleProblem(event);
+}
+
+function isCollapsed(problem) {
+  return problem.querySelector(".problem-body").classList.contains("hidden");
+}
+
+function setProblemOpen(problem, open) {
+  const body = problem.querySelector(".problem-body");
+  const toggle = problem.querySelector(".toggle-problem");
+  body.classList.toggle("hidden", !open);
+  problem.querySelector(".problem-header").classList.toggle("border-b", open);
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.title = open ? "Contraer" : "Expandir";
+  problem.querySelector(".chevron").classList.toggle("-rotate-90", !open);
+  const summary = problem.querySelector(".problem-summary");
+  summary.textContent = open ? "" : problemSummary(problem);
+  summary.classList.toggle("hidden", open);
+}
+
+function problemSummary(problem) {
+  const count = (kind) => problem.querySelectorAll(`.entry-group[data-kind='${kind}'] .entry`).length;
+  const value = (field) => problem.querySelector(`[data-field='${field}']`).value;
+  const tcs = count("test_cases");
+  const exs = count("examples");
+  return `${tcs} ${tcs === 1 ? "caso" : "casos"} · ${exs} ${exs === 1 ? "ejemplo" : "ejemplos"} · ` +
+    `${value("time_limit")} ms · ${value("memory_limit")} MB`;
+}
+
+// After collapsing, the content below shrinks; bring the collapsed header back into view.
+function keepHeaderInView(problem) {
+  let scroller = problem.parentElement;
+  while (scroller && !(scroller.scrollHeight > scroller.clientHeight && /(auto|scroll)/.test(getComputedStyle(scroller).overflowY))) {
+    scroller = scroller.parentElement;
+  }
+  if (!scroller) return;
+  const top = problem.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  if (top < 0) scroller.scrollTop += top - 16;
+}
+
+/* ---------- Test cases / examples ---------- */
+
+function handleAddEntry(event) {
   event.preventDefault();
-  const MAX_ENTRIES = 10;
-  const container = event.target.closest(".test-case-group");
-  const entries = container.querySelectorAll(".test-case");
-  if (entries.length < MAX_ENTRIES) {
-    const newTestCase = entries[0].cloneNode(true);
-    newTestCase.querySelectorAll("textarea").forEach((field) => (field.value = ""));
-    container.appendChild(newTestCase);
-    updateInputNames();
-  } else {
-    showToast("No puedes agregar más de 10 casos de prueba.");
+  const group = event.target.closest(".entry-group");
+  const entries = group.querySelector(".entries");
+  if (entries.children.length >= Number(group.dataset.max)) {
+    showToast(`No puedes agregar más de ${group.dataset.max} elementos.`);
+    return;
   }
+  const entry = newEntry();
+  entries.appendChild(entry);
+  updateInputNames();
+  isDirty = true;
+  entry.querySelector("textarea").focus();
 }
 
-function handleDeleteTestCase(event) {
+function handleDeleteEntry(event) {
   event.preventDefault();
-  const MIN_ENTRIES = 1;
-  const container = event.target.closest(".test-case-group");
-  const entries = container.querySelectorAll(".test-case");
-  if (entries.length > MIN_ENTRIES) {
-    const testCase = event.target.closest(".test-case");
-    testCase.remove();
-    updateInputNames();
-  } else {
-    showToast("Debe haber al menos 1 caso de prueba.");
-  }
+  const entries = event.target.closest(".entries");
+  if (entries.children.length <= MIN_ENTRIES) return;
+  event.target.closest(".entry").remove();
+  updateInputNames();
 }
 
-function handleAddExample(event) {
-  event.preventDefault();
-  const MAX_ENTRIES = 10;
-  const container = event.target.closest(".example-group");
-  const entries = container.querySelectorAll(".example");
-  if (entries.length < MAX_ENTRIES) {
-    const newExample = entries[0].cloneNode(true);
-    newExample.querySelectorAll("textarea").forEach((field) => (field.value = ""));
-    container.appendChild(newExample);
-    updateInputNames();
-  } else {
-    showToast("No puedes agregar más de 10 ejemplos.");
-  }
+/* ---------- Ranges, counters, auto-grow ---------- */
+
+function updateRangeValue(slider) {
+  const output = slider.parentElement.querySelector(".range-value");
+  if (output) output.textContent = slider.value;
 }
 
-function handleDeleteExample(event) {
-  event.preventDefault();
-  const MIN_ENTRIES = 1;
-  const container = event.target.closest(".example-group");
-  const entries = container.querySelectorAll(".example");
-  if (entries.length > MIN_ENTRIES) {
-    const example = event.target.closest(".example");
-    example.remove();
-    updateInputNames();
-  } else {
-    showToast("Debe haber al menos 1 ejemplo.");
-  }
+function updateCharCount(field) {
+  const counter = field.closest(".field")?.querySelector(".char-count");
+  if (!counter) return;
+  const len = field.value.trim().length;
+  const min = Number(field.dataset.min || 0);
+  const max = Number(field.dataset.max || 0);
+  counter.textContent = min > 1 && len < min ? `${len}/${max} · mín. ${min}` : `${len}/${max}`;
 }
 
-const validateForm = () => {
-  let valid = true;
+function autoGrow(textarea) {
+  textarea.style.height = "auto";
+  textarea.style.height = `${textarea.scrollHeight + 2}px`;
+}
 
-  const validateField = (field, errorElement, min, max) => {
-    const value = field.value.trim();
-    if (value.length === 0) {
-      errorElement.textContent = min ? `Este campo es obligatorio. (min. ${min} caracteres)` : "Este campo es obligatorio.";
-      return false;
-    } else if (min && value.length < min) {
-      errorElement.textContent = `Este campo debe tener al menos ${min} caracteres.`;
-      return false;
-    } else if (max && value.length > max) {
-      errorElement.textContent = `Este campo no puede tener más de ${max} caracteres.`;
-      return false;
-    } else {
-      errorElement.textContent = "";
-      return true;
-    }
-  };
-
-  const offerTitle = document.getElementById("f-title");
-  const titleError = document.getElementById("f-title-error");
-  if (!validateField(offerTitle, titleError, 10, 60)) valid = false;
-
-  const minWage = parseInt(document.getElementById("f-min-wage").value.trim(), 10);
-  const maxWage = parseInt(document.getElementById("f-max-wage").value.trim(), 10);
-  const wageError = document.getElementById("f-wage-error");
-  if (isNaN(minWage) || isNaN(maxWage)) {
-    wageError.textContent = "El rango salarial es obligatorio.";
-    valid = false;
-  } else if (minWage > maxWage) {
-    wageError.textContent = "El salario mínimo no puede ser mayor.";
-    valid = false;
-  } else {
-    wageError.textContent = "";
-  }
-  const about = document.getElementById("f-about");
-  const aboutError = document.getElementById("f-about-error");
-  if (!validateField(about, aboutError, 200, 5000)) valid = false;
-
-  const requirements = document.getElementById("f-requirements");
-  const requirementsError = document.getElementById("f-requirements-error");
-  if (!validateField(requirements, requirementsError, 200, 5000)) valid = false;
-
-  const benefits = document.getElementById("f-benefits");
-  const benefitsError = document.getElementById("f-benefits-error");
-  if (!validateField(benefits, benefitsError, 200, 5000)) valid = false;
-
-  const validateProblems = () => {
-    let allValid = true;
-    const problems = Array.from(document.querySelectorAll("#problems-container .problem"));
-
-    problems.forEach((problem) => {
-      const title = problem.querySelector("input[name^='problems'][name*='title']");
-      const titleError = title.nextElementSibling;
-      const isTitleValid = validateField(title, titleError, 1, 64);
-      if (!isTitleValid) allValid = false;
-
-      const description = problem.querySelector("textarea[name^='problems'][name*='description']");
-      const descriptionError = description.nextElementSibling;
-      const isDescriptionValid = validateField(description, descriptionError, 10, 5000);
-      if (!isDescriptionValid) allValid = false;
-
-      const validateGroup = (groupSelector) => {
-        const items = Array.from(problem.querySelectorAll(groupSelector));
-        return items.forEach((item) => {
-          const input = item.querySelector("textarea[name*='input']");
-          const output = item.querySelector("textarea[name*='output']");
-          const inputError = input.nextElementSibling;
-          const outputError = output.nextElementSibling;
-          const isInputValid = validateField(input, inputError, 1, 1000);
-          const isOutputValid = validateField(output, outputError, 1, 1000);
-          if (!isInputValid || !isOutputValid) allValid = false;
-          return isInputValid && isOutputValid;
-        });
-      };
-
-      validateGroup(".test-case-group .test-case");
-      validateGroup(".example-group .example");
+function setupFields(root) {
+  root.querySelectorAll("[data-min]").forEach((field) => {
+    updateCharCount(field);
+    field.addEventListener("input", () => {
+      updateCharCount(field);
+      if (attemptedSubmit || field.getAttribute("aria-invalid") === "true") validateTextField(field);
     });
+    field.addEventListener("blur", () => {
+      if (field.value.trim() !== "") validateTextField(field);
+    });
+  });
+  root.querySelectorAll("textarea.auto-grow").forEach((t) => t.addEventListener("input", () => autoGrow(t)));
+}
 
-    return allValid;
-  };
+/* ---------- Languages & summary ---------- */
 
-  if (!validateProblems()) valid = false;
+function languageBoxes() {
+  return Array.from(document.querySelectorAll("input[name='quiz[languages]']"));
+}
 
-  const languages = Array.from(document.querySelectorAll("input[name='quiz[languages]']:checked"));
-  const languagesError = document.getElementById("f-languages-error");
-  if (languages.length === 0) {
-    languagesError.textContent = "Selecciona al menos un lenguaje.";
-    valid = false;
-  } else {
-    languagesError.textContent = "";
+function onLanguageChange() {
+  isDirty = true;
+  const boxes = languageBoxes();
+  document.getElementById("toggle-languages").textContent = boxes.every((b) => b.checked)
+    ? "Quitar todos"
+    : "Seleccionar todos";
+  if (attemptedSubmit) validateLanguages();
+  updateSummary();
+}
+
+function toggleAllLanguages() {
+  const boxes = languageBoxes();
+  const selectAll = !boxes.every((b) => b.checked);
+  boxes.forEach((b) => (b.checked = selectAll));
+  onLanguageChange();
+}
+
+function updateSummary() {
+  const summary = document.getElementById("offer-summary");
+  if (!summary) return;
+  const problems = problemsContainer().children.length;
+  const languages = languageBoxes().filter((b) => b.checked).length;
+  const duration = document.getElementById("f-duration").value;
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  summary.textContent = `${plural(problems, "problema", "problemas")} · ${plural(languages, "lenguaje", "lenguajes")} · ${duration} min`;
+}
+
+/* ---------- Validation ---------- */
+
+function setError(field, errorElement, message) {
+  if (errorElement) errorElement.textContent = message;
+  if (field) {
+    field.setAttribute("aria-invalid", message ? "true" : "false");
+    field.classList.toggle("field-invalid", Boolean(message));
   }
+  return !message;
+}
 
+function validateTextField(field) {
+  const value = field.value.trim();
+  const min = Number(field.dataset.min || 0);
+  const max = Number(field.dataset.max || 0);
+  let message = "";
+  if (value.length === 0) {
+    message = "Este campo es obligatorio.";
+  } else if (min && value.length < min) {
+    message = `Faltan ${min - value.length} caracteres (mínimo ${min}).`;
+  } else if (max && value.length > max) {
+    message = `Máximo ${max} caracteres.`;
+  }
+  return setError(field, field.closest(".field").querySelector(".field-error"), message);
+}
+
+function validateWage() {
+  const minInput = document.getElementById("f-min-wage");
+  const maxInput = document.getElementById("f-max-wage");
+  const errorElement = document.getElementById("f-wage-error");
+  const min = minInput.value.trim() === "" ? NaN : Number(minInput.value);
+  const max = maxInput.value.trim() === "" ? NaN : Number(maxInput.value);
+  let message = "";
+  let culprit = null;
+  if (isNaN(min) || isNaN(max)) {
+    message = "Ingresa el salario mínimo y el máximo.";
+    culprit = [isNaN(min) && minInput, isNaN(max) && maxInput];
+  } else if (min < 0 || max < 0) {
+    message = "El salario no puede ser negativo.";
+    culprit = [min < 0 && minInput, max < 0 && maxInput];
+  } else if (min > max) {
+    message = "El salario mínimo no puede ser mayor que el máximo.";
+    culprit = [minInput, maxInput];
+  }
+  const culprits = culprit || [];
+  [minInput, maxInput].forEach((i) => setError(i, null, culprits.includes(i) ? message : ""));
+  errorElement.textContent = message;
+  return !message;
+}
+
+function validateLanguages() {
+  const anyChecked = languageBoxes().some((b) => b.checked);
+  document.getElementById("f-languages-error").textContent = anyChecked ? "" : "Selecciona al menos un lenguaje.";
+  return anyChecked;
+}
+
+function validateForm() {
+  let valid = true;
+  document.querySelectorAll("#offer-form-container [data-min]").forEach((field) => {
+    if (!validateTextField(field)) valid = false;
+  });
+  if (!validateWage()) valid = false;
+  if (!validateLanguages()) valid = false;
   return valid;
-};
+}
+
+function focusFirstError() {
+  problemsContainer().querySelectorAll(".problem").forEach((problem) => {
+    if (problem.querySelector("[aria-invalid='true']")) setProblemOpen(problem, true);
+  });
+  const firstInvalid = document.querySelector("#offer-form-container [aria-invalid='true']");
+  const target = firstInvalid || document.querySelector("#f-languages-error:not(:empty)")?.closest("fieldset");
+  if (!target) return;
+  const problem = target.closest(".problem");
+  if (problem) setProblemOpen(problem, true);
+  target.scrollIntoView({ behavior: "smooth", block: "center" });
+  if (firstInvalid) firstInvalid.focus({ preventScroll: true });
+}
+
+/* ---------- Submit ---------- */
+
+function setSubmitting(submitting) {
+  isSubmitting = submitting;
+  const btn = document.getElementById("submit-offer-btn");
+  btn.disabled = submitting;
+  btn.querySelector(".submit-spinner").classList.toggle("hidden", !submitting);
+  btn.querySelector(".submit-label").textContent = submitting ? "Publicando…" : "Publicar oferta";
+}
 
 function submitForm(evt) {
   evt.preventDefault();
-  const valid = validateForm();
-  if (valid) {
-    htmx.trigger('#offer-form-container', "evtsubmitoffer");
-  } else {
-    showToast("Por favor, llena correctamente todos los campos.");
+  if (isSubmitting) return;
+  attemptedSubmit = true;
+  if (!validateForm()) {
+    const count = document.querySelectorAll("#offer-form-container [aria-invalid='true']").length
+      + (validateLanguages() ? 0 : 1);
+    showToast(count === 1 ? "Hay 1 campo por corregir." : `Hay ${count} campos por corregir.`);
+    focusFirstError();
+    return;
   }
+  setSubmitting(true);
+  htmx.trigger("#offer-form-container", "evtsubmitoffer");
 }
 
-function toggleDetails(event) {
-  const detailsElement = event.target.closest('details');
-  if (detailsElement.hasAttribute('open')) {
-    detailsElement.removeAttribute('open');
-  } else {
-    detailsElement.setAttribute('open', true);
-  }
-}
-function errorImage() {
-  const img = document.createElement("img");
-  img.width = 20;
-  img.height = 20;
-  img.src = "/public/cancel.svg";
-  img.alt = "Error";
-  return img;
-}
+/* ---------- Toast ---------- */
 
-function showToast(message) {
+function showToast(message, kind = "error") {
   const toastContainer = document.getElementById("toast");
-
-  // Create the toast element
   const toast = document.createElement("div");
+  toast.setAttribute("role", "alert");
   toast.className =
-    "flex items-center p-4 space-x-4 divide-x rounded-lg shadow-sm text-red-500 divide-gray-700 bg-gray-800";
+    "flex max-w-sm items-center gap-3 rounded-lg px-4 py-3 text-sm shadow-sm transition-opacity duration-300 opacity-0 border bg-gray-800 " +
+    (kind === "error" ? "border-red-400/50 text-red-300" : "border-green-400/50 text-green-400");
 
-  const img = errorImage();
+  const img = document.createElement("img");
+  img.width = 18;
+  img.height = 18;
+  img.src = kind === "error" ? "/public/cancel.svg" : "/public/check.svg";
+  img.alt = "";
   toast.appendChild(img);
 
   const text = document.createElement("p");
-  text.className = "ps-4 text-sm font-normal";
   text.textContent = message;
   toast.appendChild(text);
 
-  // Add the toast to the container
   toastContainer.appendChild(toast);
-
-  // Make the toast visible
-  setTimeout(() => {
-    toast.classList.remove("opacity-0");
-  }, 100);
-
-  // Remove the toast after 3 seconds
+  requestAnimationFrame(() => toast.classList.remove("opacity-0"));
   setTimeout(() => {
     toast.classList.add("opacity-0");
-    setTimeout(() => {
-      toast.remove();
-    }, 300); // Matches the transition duration
+    setTimeout(() => toast.remove(), 300);
   }, 5000);
 }
+
+/* ---------- Init ---------- */
+
+document.addEventListener("DOMContentLoaded", () => {
+  const f = form();
+  setupFields(f);
+  handleAddProblem(new Event("init"));
+
+  f.addEventListener("input", () => (isDirty = true));
+  f.querySelectorAll("#f-min-wage, #f-max-wage").forEach((i) =>
+    i.addEventListener("input", () => attemptedSubmit && validateWage()),
+  );
+
+  f.addEventListener("htmx:afterRequest", (e) => {
+    if (e.detail.successful) {
+      isDirty = false; // HX-Redirect follows
+      return;
+    }
+    setSubmitting(false);
+    const xhr = e.detail.xhr;
+    showToast(xhr && xhr.responseText ? xhr.responseText.trim() : "No se pudo conectar con el servidor. Intenta de nuevo.");
+  });
+
+  window.addEventListener("beforeunload", (e) => {
+    if (isDirty && !isSubmitting) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  });
+  updateSummary();
+});

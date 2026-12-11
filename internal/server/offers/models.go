@@ -144,7 +144,7 @@ func ValidateProblem(p ProblemJ) (shared.Problem, error) {
 	}
 	if len(p.Description) < 10 || len(p.Description) > 5000 {
 		fmt.Println("title", len(p.Description))
-		return shared.Problem{}, lenError("descripción", 10, 500)
+		return shared.Problem{}, lenError("descripción", 10, 5000)
 	}
 	timeLimit, err := strconv.Atoi(p.TimeLimit)
 	if err != nil {

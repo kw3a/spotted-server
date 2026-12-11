@@ -203,8 +203,13 @@
     class="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-black/90 px-4 text-center">
     <p class="text-2xl font-semibold text-white">Para comenzar la prueba debes iniciar la grabación</p>
     <p class="text-sm text-shark-300">Se solicitarán permisos de cámara, micrófono y pantalla.</p>
-    <button type="button" onclick="document.getElementById('btn-start-recording').click()"
-      class="cursor-pointer rounded-lg bg-gradient-to-r from-blue-600 to-blue-500 px-6 py-3 font-bold text-white shadow-lg shadow-blue-600/30 transition-all duration-200 hover:from-blue-500 hover:to-blue-400 active:scale-95">
+    <div id="recording-error" role="alert" aria-live="assertive"
+      class="hidden max-w-lg rounded-lg border border-red-400/50 bg-red-950/60 px-4 py-3 text-left text-sm text-red-300">
+      <p class="font-semibold">No se pudo iniciar la grabación</p>
+      <p id="recording-error-message" class="mt-1"></p>
+    </div>
+    <button type="button" id="recording-lock-btn" onclick="document.getElementById('btn-start-recording').click()"
+      class="cursor-pointer disabled:cursor-wait disabled:opacity-60 rounded-lg bg-gradient-to-r from-blue-600 to-blue-500 px-6 py-3 font-bold text-white shadow-lg shadow-blue-600/30 transition-all duration-200 hover:from-blue-500 hover:to-blue-400 active:scale-95">
       Iniciar grabación
     </button>
   </div>

@@ -16,6 +16,9 @@
 
     let isRecording = false;
 
+    // Result of the last enumerateDevices() call (null = unknown)
+    let availableDevices = { cam: null, mic: null };
+
     function log(...args) {
         console.log('[Quiz Recording]', ...args);
     }
@@ -39,6 +42,9 @@
         } else if (state === 'not-allowed') {
             title = 'No permitido';
             colorClass = 'bg-red-500';
+        } else if (state === 'pending') {
+            title = 'Pendiente';
+            colorClass = 'bg-gray-400';
         } else if (state === 'working') {
             title = 'Activo';
             colorClass = 'bg-green-500';
@@ -90,7 +96,7 @@
         }
 
         if (navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function') {
-            setStateEl('screenState', 'not-allowed');
+            setStateEl('screenState', 'pending');
         } else {
             setStateEl('screenState', 'not-available');
         }
@@ -100,6 +106,7 @@
                 const devices = await navigator.mediaDevices.enumerateDevices();
                 const hasCam = devices.some(d => d.kind === 'videoinput');
                 const hasMic = devices.some(d => d.kind === 'audioinput');
+                availableDevices = { cam: hasCam, mic: hasMic };
                 if (!hasCam) setStateEl('camState', 'not-available');
                 if (!hasMic) setStateEl('micState', 'not-available');
             }
@@ -118,12 +125,85 @@
         }
     }
 
+    // Error raised when camera/microphone/screen cannot be obtained.
+    // `reason` is the DOMException name (or 'unsupported'), `step` is 'camera' | 'screen' | 'media'.
+    class MediaStartError extends Error {
+        constructor(reason, step, cause) {
+            super(describeMediaError(reason, step));
+            this.name = 'MediaStartError';
+            this.reason = reason;
+            this.step = step;
+            this.cause = cause;
+        }
+    }
+
+    function missingDevicesText() {
+        const missing = [];
+        if (availableDevices.cam === false) missing.push('cámara');
+        if (availableDevices.mic === false) missing.push('micrófono');
+        return missing.length ? missing.join(' ni ') : 'cámara o micrófono';
+    }
+
+    function describeMediaError(reason, step) {
+        if (reason === 'unsupported') {
+            return 'Tu navegador no permite grabar cámara o pantalla. Usa una versión reciente de Chrome, Edge o Firefox.';
+        }
+        if (step === 'screen') {
+            if (reason === 'NotAllowedError' || reason === 'AbortError') {
+                return 'Debes compartir tu pantalla para iniciar la prueba.';
+            }
+            return 'No se pudo compartir la pantalla. Inténtalo de nuevo.';
+        }
+        switch (reason) {
+            case 'NotFoundError':
+            case 'OverconstrainedError':
+                return `No se encontró ${missingDevicesText()}. La prueba requiere cámara y micrófono: conéctalos y vuelve a intentarlo.`;
+            case 'NotAllowedError':
+            case 'SecurityError':
+                return 'Debes permitir el acceso a la cámara y al micrófono. Revisa los permisos del sitio en tu navegador y vuelve a intentarlo.';
+            case 'NotReadableError':
+            case 'AbortError':
+                return 'No se pudo usar la cámara o el micrófono: puede que otra aplicación los esté usando. Ciérrala y vuelve a intentarlo.';
+            default:
+                return 'No se pudo acceder a la cámara o al micrófono. Inténtalo de nuevo.';
+        }
+    }
+
+    // Reflect the real cause of the failure in the status indicators.
+    function showMediaErrorState(err) {
+        if (err.step === 'screen') {
+            setStateEl('screenState', err.reason === 'unsupported' ? 'not-available' : 'not-allowed');
+            // Camera and microphone were released, so they are no longer active
+            setStateEl('camState', 'pending');
+            setStateEl('micState', 'pending');
+            return;
+        }
+        if (err.reason === 'NotFoundError' || err.reason === 'OverconstrainedError') {
+            setStateEl('camState', availableDevices.cam === true ? 'pending' : 'not-available');
+            setStateEl('micState', availableDevices.mic === true ? 'pending' : 'not-available');
+        } else if (err.reason === 'NotAllowedError' || err.reason === 'SecurityError') {
+            setStateEl('camState', 'not-allowed');
+            setStateEl('micState', 'not-allowed');
+        } else {
+            setStateEl('camState', 'not-available');
+            setStateEl('micState', 'not-available');
+        }
+    }
+
     async function startMixedStream() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            throw new MediaStartError('unsupported', 'media', null);
+        }
+
         // Request camera and microphone
-        camStream = await navigator.mediaDevices.getUserMedia({
-            video: { width: { ideal: 640 }, height: { ideal: 360 } },
-            audio: true
-        });
+        try {
+            camStream = await navigator.mediaDevices.getUserMedia({
+                video: { width: { ideal: 640 }, height: { ideal: 360 } },
+                audio: true
+            });
+        } catch (err) {
+            throw new MediaStartError(err.name, 'camera', err);
+        }
         const camTrack = camStream.getVideoTracks()[0];
         const micTrack = camStream.getAudioTracks()[0];
 
@@ -132,10 +212,17 @@
         setStateEl('micState', micTrack ? 'working' : 'not-available');
 
         // Request screen share
-        screenStream = await navigator.mediaDevices.getDisplayMedia({
-            video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
-            audio: false
-        });
+        if (typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+            throw new MediaStartError('unsupported', 'screen', null);
+        }
+        try {
+            screenStream = await navigator.mediaDevices.getDisplayMedia({
+                video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+                audio: false
+            });
+        } catch (err) {
+            throw new MediaStartError(err.name, 'screen', err);
+        }
 
         setStateEl('screenState', 'working');
 
@@ -171,12 +258,14 @@
     async function startRecording() {
         if (isRecording) {
             log('Recording already in progress');
-            return;
+            return true;
         }
 
         if (!sessionID) {
             log('Error: No participationID available');
-            return;
+            const err = new Error('No participationID available');
+            err.userMessage = 'No se encontró la participación. Recarga la página.';
+            throw err;
         }
 
         log('Starting recording for participation:', sessionID);
@@ -185,11 +274,16 @@
             localStream = await startMixedStream();
             isRecording = true;
         } catch (err) {
-            log('Error obtaining media:', err);
-            setStateEl('micState', 'not-allowed');
-            setStateEl('camState', 'not-allowed');
-            setStateEl('screenState', 'not-allowed');
-            return;
+            log('Error obtaining media:', err.cause || err);
+            // Release whatever was obtained (e.g. camera granted but screen share cancelled)
+            stopAllDevices();
+            if (err instanceof MediaStartError) {
+                showMediaErrorState(err);
+                throw err;
+            }
+            const wrapped = new Error('Unexpected media error');
+            wrapped.userMessage = 'No se pudo acceder a la cámara, el micrófono o la pantalla. Inténtalo de nuevo.';
+            throw wrapped;
         }
 
         pc = new RTCPeerConnection({ iceServers: [] });
@@ -290,6 +384,36 @@
         }
     }
 
+    // --- Error display (in the recording lock overlay) ---
+    function showRecordingError(message) {
+        const box = getEl('recording-error');
+        const text = getEl('recording-error-message');
+        if (!box || !text) {
+            console.error('[Quiz Recording]', message);
+            return;
+        }
+        text.textContent = message;
+        box.classList.remove('hidden');
+    }
+
+    function clearRecordingError() {
+        getEl('recording-error')?.classList.add('hidden');
+    }
+
+    // Keep the header button and the overlay button in the same state
+    function setStartButtons(label, disabled) {
+        const headerBtn = getEl('btn-start-recording');
+        if (headerBtn) {
+            headerBtn.disabled = disabled;
+            (headerBtn.querySelector('span') || headerBtn).textContent = label;
+        }
+        const lockBtn = getEl('recording-lock-btn');
+        if (lockBtn) {
+            lockBtn.disabled = disabled;
+            lockBtn.textContent = label;
+        }
+    }
+
     // Initialization logic
     function init() {
         log('Initializing recording logic...');
@@ -314,9 +438,8 @@
 
             newBtn.addEventListener('click', async () => {
                 log('Button clicked');
-                newBtn.disabled = true;
-                const btnText = newBtn.querySelector('span') || newBtn;
-                btnText.textContent = 'Iniciando...';
+                clearRecordingError();
+                setStartButtons('Iniciando...', true);
 
                 // NOW we check permissions/devices
                 await checkDevicesAndPermissions();
@@ -336,21 +459,17 @@
                             currentStatusIcons.classList.remove('hidden');
                         } else {
                             console.error('Error: recording-status-icons not found in DOM');
-                            alert('Error UI: Iconos no encontrados');
                         }
                     } else {
-                        newBtn.disabled = false;
-                        (newBtn.querySelector('span') || newBtn).textContent = 'Reintentar';
-                        // If startRecording returned false (was handled internally) but we want to know why.
-                        // Ideally startRecording should throw.
-                        // For now, let's assume if it returns false, an error was logged.
-                        // We can't alert here easily without changing startRecording.
+                        showRecordingError('No se pudo iniciar la grabación. Inténtalo de nuevo.');
+                        setStartButtons('Reintentar', false);
                     }
                 } catch (err) {
                     console.error("Failed to start recording:", err);
-                    alert('Error al iniciar grabación: ' + err.message);
-                    newBtn.disabled = false;
-                    (newBtn.querySelector('span') || newBtn).textContent = 'Reintentar';
+                    showRecordingError(err.userMessage
+                        || (err.name === 'MediaStartError' ? err.message : null)
+                        || 'Falló la conexión con el servidor de video. Revisa tu conexión e inténtalo de nuevo.');
+                    setStartButtons('Reintentar', false);
                 }
             });
         } else {
