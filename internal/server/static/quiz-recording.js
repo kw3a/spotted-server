@@ -262,7 +262,10 @@
             // Camera overlay (top-right corner)
             if (camVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
                 const camW = canvas.width / 4, camH = canvas.height / 4, margin = canvas.width / 64;
+                measureCameraGain(camVideo);
+                if (cameraGain > 1.05) ctx.filter = `brightness(${cameraGain.toFixed(2)})`;
                 ctx.drawImage(camVideo, canvas.width - camW - margin, margin, camW, camH);
+                ctx.filter = 'none';
             }
         }
         draw();
@@ -277,6 +280,35 @@
     }
 
     // Source <video> elements are never shown: muted + inline so the browser lets them play.
+    // Camera brightness compensation. A dim webcam changes by a few levels per pixel between
+    // frames; the encoder quantizes that away and the camera looks frozen between keyframes
+    // while the screen (high contrast) keeps updating. Brightening it makes motion survive.
+    const CAMERA_TARGET_LUMA = 110;  // 0-255
+    const CAMERA_MAX_GAIN = 3;
+    const cameraMeter = document.createElement('canvas');
+    cameraMeter.width = 32;
+    cameraMeter.height = 18;
+    let cameraGain = 1;
+    let cameraMeteredAt = 0;
+
+    function measureCameraGain(video) {
+        const now = performance.now();
+        if (now - cameraMeteredAt < 1000) return;
+        cameraMeteredAt = now;
+        try {
+            const mctx = cameraMeter.getContext('2d', { willReadFrequently: true });
+            mctx.drawImage(video, 0, 0, cameraMeter.width, cameraMeter.height);
+            const px = mctx.getImageData(0, 0, cameraMeter.width, cameraMeter.height).data;
+            let sum = 0;
+            for (let i = 0; i < px.length; i += 4) sum += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+            const luma = Math.max(1, sum / (px.length / 4));
+            const target = Math.min(CAMERA_MAX_GAIN, Math.max(1, CAMERA_TARGET_LUMA / luma));
+            cameraGain += (target - cameraGain) * 0.3; // smooth, no flicker
+        } catch (err) {
+            cameraGain = 1;
+        }
+    }
+
     function createSourceVideo(stream) {
         const video = document.createElement('video');
         video.muted = true;
