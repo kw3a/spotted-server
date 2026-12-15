@@ -25,6 +25,7 @@
 
     // Worker that ticks the canvas redraw (see startFrameTicker)
     let frameTicker = null;
+    let sourceVideos = [];
 
     // Result of the last enumerateDevices() call (null = unknown)
     let availableDevices = { cam: null, mic: null };
@@ -262,12 +263,45 @@
             // Camera overlay (top-right corner)
             if (camVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
                 const camW = canvas.width / 4, camH = canvas.height / 4, margin = canvas.width / 64;
-                measureCameraGain(camVideo);
-                if (cameraGain > 1.05) ctx.filter = `brightness(${cameraGain.toFixed(2)})`;
                 ctx.drawImage(camVideo, canvas.width - camW - margin, margin, camW, camH);
-                ctx.filter = 'none';
+                watchCamera();
             }
         }
+
+        // Camera watchdog. In Firefox the camera element sometimes stops receiving frames
+        // while the screen keeps going: the recording then shows one fixed camera image.
+        // A live camera never gives exactly the same pixels for 3 s; when it does,
+        // reattach the track so the element picks up new frames.
+        const camProbe = document.createElement('canvas');
+        camProbe.width = 32;
+        camProbe.height = 18;
+        const camProbeCtx = camProbe.getContext('2d', { willReadFrequently: true });
+        let camLastSum = -1, camSameCount = 0, camCheckedAt = 0, camRecoveries = 0;
+        function watchCamera() {
+            const now = performance.now();
+            if (now - camCheckedAt < 1000) return;
+            camCheckedAt = now;
+            let sum = 0;
+            try {
+                camProbeCtx.drawImage(camVideo, 0, 0, camProbe.width, camProbe.height);
+                const px = camProbeCtx.getImageData(0, 0, camProbe.width, camProbe.height).data;
+                for (let i = 0; i < px.length; i += 4) sum = (sum * 31 + px[i] + px[i + 1] * 3 + px[i + 2] * 7) >>> 0;
+            } catch (err) {
+                return;
+            }
+            camSameCount = sum === camLastSum ? camSameCount + 1 : 0;
+            camLastSum = sum;
+            // A covered or truly static camera also repeats: after the first try, retry every 30 s
+            if (camSameCount < (camRecoveries === 0 ? 3 : 30) || camTrack.readyState !== 'live') return;
+            camSameCount = 0;
+            camRecoveries++;
+            log(`Camera frozen (track muted=${camTrack.muted}), reattaching (#${camRecoveries})`);
+            camVideo.srcObject = new MediaStream([camTrack]);
+            camVideo.play().catch(err => log('Camera replay failed:', err));
+        }
+        camTrack.addEventListener('mute', () => log('Camera track muted'));
+        camTrack.addEventListener('unmute', () => log('Camera track unmuted'));
+        camTrack.addEventListener('ended', () => log('Camera track ended'));
         draw();
         startFrameTicker(draw);
 
@@ -280,40 +314,18 @@
     }
 
     // Source <video> elements are never shown: muted + inline so the browser lets them play.
-    // Camera brightness compensation. A dim webcam changes by a few levels per pixel between
-    // frames; the encoder quantizes that away and the camera looks frozen between keyframes
-    // while the screen (high contrast) keeps updating. Brightening it makes motion survive.
-    const CAMERA_TARGET_LUMA = 110;  // 0-255
-    const CAMERA_MAX_GAIN = 3;
-    const cameraMeter = document.createElement('canvas');
-    cameraMeter.width = 32;
-    cameraMeter.height = 18;
-    let cameraGain = 1;
-    let cameraMeteredAt = 0;
-
-    function measureCameraGain(video) {
-        const now = performance.now();
-        if (now - cameraMeteredAt < 1000) return;
-        cameraMeteredAt = now;
-        try {
-            const mctx = cameraMeter.getContext('2d', { willReadFrequently: true });
-            mctx.drawImage(video, 0, 0, cameraMeter.width, cameraMeter.height);
-            const px = mctx.getImageData(0, 0, cameraMeter.width, cameraMeter.height).data;
-            let sum = 0;
-            for (let i = 0; i < px.length; i += 4) sum += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
-            const luma = Math.max(1, sum / (px.length / 4));
-            const target = Math.min(CAMERA_MAX_GAIN, Math.max(1, CAMERA_TARGET_LUMA / luma));
-            cameraGain += (target - cameraGain) * 0.3; // smooth, no flicker
-        } catch (err) {
-            cameraGain = 1;
-        }
-    }
-
+    // Source elements live in the page (2 px, transparent): browsers may stop updating a
+    // video element that isn't in the document, which froze the camera in the recording.
     function createSourceVideo(stream) {
         const video = document.createElement('video');
         video.muted = true;
         video.playsInline = true;
+        video.autoplay = true;
+        video.setAttribute('aria-hidden', 'true');
+        video.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1;';
         video.srcObject = stream;
+        document.body.appendChild(video);
+        sourceVideos.push(video);
         return video;
     }
 
@@ -499,6 +511,8 @@
 
     function stopAllDevices() {
         stopFrameTicker();
+        sourceVideos.forEach(v => { v.srcObject = null; v.remove(); });
+        sourceVideos = [];
         if (screenStream) {
             screenStream.getTracks().forEach(t => t.stop());
             screenStream = null;
