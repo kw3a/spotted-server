@@ -403,7 +403,11 @@ webrtcAllowOrigins: ['*']
 webrtcTrustedProxies: []
 # Address of a local UDP listener that will receive connections.
 # Use a blank string to disable.
-webrtcLocalUDPAddress: :8189
+# Disabled: over UDP a lost packet is only recovered if its retransmission arrives before
+# 64 newer packets (MediaMTX's fixed reorder buffer), which takes longer than the round
+# trip to remote candidates; lost packets drop whole frames and damage the recording.
+# Video is recorded, not watched live, so TCP's delay is harmless and nothing is lost.
+webrtcLocalUDPAddress: ''
 # Address of a local TCP listener that will receive connections.
 # This is disabled by default since TCP is less efficient than UDP and
 # introduces a progressive delay when network is congested.
