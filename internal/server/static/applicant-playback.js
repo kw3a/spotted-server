@@ -1274,8 +1274,12 @@
     return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
   }
 
-  // displayTime: the position to show (a rebuild briefly resets the element to 0).
-  function setupVideoControls(video, signal, displayTime = () => video.currentTime) {
+  // displayTime / displayDuration: what to show. A rebuild briefly resets the element
+  // (position 0, no duration); the recording's own values stand in meanwhile.
+  function setupVideoControls(video, signal, {
+    displayTime = () => video.currentTime,
+    displayDuration = () => video.duration,
+  } = {}) {
     const bar = videoControls(video);
     if (!bar) return;
     const q = selector => bar.querySelector(selector);
@@ -1288,7 +1292,10 @@
     const on = (target, type, handler) => target?.addEventListener(type, handler, { signal });
     let dragging = false;
 
-    const duration = () => (Number.isFinite(video.duration) ? video.duration : 0);
+    const duration = () => {
+      const d = displayDuration();
+      return Number.isFinite(d) ? d : 0;
+    };
     const renderTime = () => {
       const now = displayTime() || 0;
       if (!dragging) seek.value = String(now);
@@ -1367,9 +1374,15 @@
       loadRecordings(participationID, container, video, status);
       const dialog = video.closest('dialog');
       const signal = loads.get(participationID)?.signal;
-      setupVideoControls(video, signal, () => {
-        const st = states.get(participationID);
-        return st?.resumePending ? st.resumeAt : video.currentTime;
+      setupVideoControls(video, signal, {
+        displayTime: () => {
+          const st = states.get(participationID);
+          return st?.resumePending ? st.resumeAt : video.currentTime;
+        },
+        displayDuration: () => {
+          const st = states.get(participationID);
+          return Number.isFinite(video.duration) ? video.duration : (st?.totalDuration ?? NaN);
+        },
       });
       dialog?.querySelectorAll('[data-video-step]').forEach(button => button.addEventListener('click', () => {
         if (!Number.isFinite(video.duration)) return;
