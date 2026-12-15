@@ -16,6 +16,15 @@
 
     let isRecording = false;
 
+    // Recording quality: fixed 720p, frame rate drops first when bandwidth is short.
+    const VIDEO_WIDTH = 1280;
+    const VIDEO_HEIGHT = 720;
+    const VIDEO_MAX_FPS = 30;
+    const VIDEO_MAX_BITRATE = 1500000; // bits per second
+
+    // Worker that ticks the canvas redraw (see startFrameTicker)
+    let frameTicker = null;
+
     // Result of the last enumerateDevices() call (null = unknown)
     let availableDevices = { cam: null, mic: null };
 
@@ -228,31 +237,97 @@
 
         // Create canvas for mixing screen + camera
         const canvas = document.createElement('canvas');
-        canvas.width = 1280;
-        canvas.height = 720;
+        canvas.width = VIDEO_WIDTH;
+        canvas.height = VIDEO_HEIGHT;
         const ctx = canvas.getContext('2d');
 
-        const screenVideo = document.createElement('video');
-        screenVideo.srcObject = screenStream;
-        screenVideo.play();
-
-        const camVideo = document.createElement('video');
-        camVideo.srcObject = new MediaStream([camTrack]);
-        camVideo.play();
+        const screenVideo = createSourceVideo(screenStream);
+        const camVideo = createSourceVideo(new MediaStream([camTrack]));
+        await Promise.all([startSourceVideo(screenVideo, 'screen'), startSourceVideo(camVideo, 'camera')]);
 
         function draw() {
-            // Draw screen
-            ctx.drawImage(screenVideo, 0, 0, canvas.width, canvas.height);
-            // Draw camera overlay (bottom-right corner)
-            const camW = 320, camH = 180;
-            ctx.drawImage(camVideo, canvas.width - camW - 20, 20, camW, camH);
-            requestAnimationFrame(draw);
+            // Skip a source until it has a frame to show (drawing it earlier leaves a blank).
+            if (screenVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+                ctx.drawImage(screenVideo, 0, 0, canvas.width, canvas.height);
+            }
+            // Camera overlay (top-right corner)
+            if (camVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+                const camW = 320, camH = 180;
+                ctx.drawImage(camVideo, canvas.width - camW - 20, 20, camW, camH);
+            }
         }
         draw();
+        startFrameTicker(draw);
 
-        const mixedStream = canvas.captureStream(30);
+        const mixedStream = canvas.captureStream(VIDEO_MAX_FPS);
+        const videoTrack = mixedStream.getVideoTracks()[0];
+        // Screen content: ask the encoder to keep text sharp rather than motion smooth.
+        if (videoTrack && 'contentHint' in videoTrack) videoTrack.contentHint = 'detail';
         if (micTrack) mixedStream.addTrack(micTrack);
         return mixedStream;
+    }
+
+    // Source <video> elements are never shown: muted + inline so the browser lets them play.
+    function createSourceVideo(stream) {
+        const video = document.createElement('video');
+        video.muted = true;
+        video.playsInline = true;
+        video.srcObject = stream;
+        return video;
+    }
+
+    async function startSourceVideo(video, step) {
+        try {
+            await video.play();
+        } catch (err) {
+            throw new MediaStartError(err.name, step, err);
+        }
+    }
+
+    // Redraw the canvas from a Worker timer. requestAnimationFrame stops while the tab is
+    // hidden and main-thread timers are throttled to 1/s, which froze the recording whenever
+    // the candidate looked at another window; Worker timers keep their rate.
+    function startFrameTicker(draw) {
+        stopFrameTicker();
+        const source = `setInterval(() => postMessage(0), ${Math.round(1000 / VIDEO_MAX_FPS)});`;
+        const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+        try {
+            frameTicker = new Worker(url);
+            frameTicker.onmessage = draw;
+        } catch (err) {
+            // Workers unavailable: fall back to a main-thread timer.
+            log('Frame worker unavailable, using setInterval:', err);
+            const id = setInterval(draw, Math.round(1000 / VIDEO_MAX_FPS));
+            frameTicker = { terminate: () => clearInterval(id) };
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+    }
+
+    function stopFrameTicker() {
+        if (frameTicker) {
+            frameTicker.terminate();
+            frameTicker = null;
+        }
+    }
+
+    // Cap the video encoding: fixed resolution, at most VIDEO_MAX_FPS and VIDEO_MAX_BITRATE.
+    // Sending more than the network carries loses packets, which damages the recording.
+    async function limitVideoEncoding(sender) {
+        try {
+            const params = sender.getParameters();
+            if (!params.encodings || params.encodings.length === 0) {
+                log('No video encodings to limit');
+                return;
+            }
+            params.encodings[0].maxBitrate = VIDEO_MAX_BITRATE;
+            params.encodings[0].maxFramerate = VIDEO_MAX_FPS;
+            params.degradationPreference = 'maintain-resolution';
+            await sender.setParameters(params);
+        } catch (err) {
+            // Not every browser accepts every field; recording works without the cap.
+            log('Could not limit video encoding:', err);
+        }
     }
 
     async function startRecording() {
@@ -287,7 +362,11 @@
         }
 
         pc = new RTCPeerConnection({ iceServers: [] });
-        localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+        const videoSenders = [];
+        for (const track of localStream.getTracks()) {
+            const sender = pc.addTrack(track, localStream);
+            if (track.kind === 'video') videoSenders.push(sender);
+        }
 
         pc.addEventListener('icecandidate', e => {
             if (e.candidate) log('ICE candidate local:', e.candidate.candidate);
@@ -322,6 +401,8 @@
             log('Response OK. Location:', whipResourceLocation);
 
             await pc.setRemoteDescription({ type: 'answer', sdp: answerSDP });
+            // Encodings exist once negotiation is done (some browsers list none before).
+            for (const sender of videoSenders) await limitVideoEncoding(sender);
             log('RemoteDescription set. Recording in progress.');
             return true;
         } catch (err) {
@@ -374,6 +455,7 @@
     }
 
     function stopAllDevices() {
+        stopFrameTicker();
         if (screenStream) {
             screenStream.getTracks().forEach(t => t.stop());
             screenStream = null;

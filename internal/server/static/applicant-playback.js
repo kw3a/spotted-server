@@ -749,8 +749,12 @@
     }
     if (added) st.keyframes.sort((a, b) => a - b);
     for (const f of fragments) trackPictures(st, stream, f);
-    // Fragments inside a known damaged stretch would only fail again.
-    const usable = fragments.filter(f => !st.damaged.some(([a, b]) => a < base + f.end && b > base + f.start));
+    // Fragments inside a known damaged stretch would only fail again. A fragment holding the
+    // keyframe that ends a stretch stays: playback resumes at that keyframe, and the frames
+    // before it are dropped by the browser (after a rebuild it waits for a keyframe).
+    const endsDamage = (f, b) => f.keyframes.some(k => base + k >= b - 0.05 && k < f.end);
+    const usable = fragments.filter(f => !st.damaged.some(([a, b]) =>
+      a < base + f.end && b > base + f.start && !endsDamage(f, b)));
     const batchEnd = base + fragments[fragments.length - 1].end;
     if (usable.length) {
       const from = base + usable[0].start;
@@ -1270,7 +1274,8 @@
     return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
   }
 
-  function setupVideoControls(video, signal) {
+  // displayTime: the position to show (a rebuild briefly resets the element to 0).
+  function setupVideoControls(video, signal, displayTime = () => video.currentTime) {
     const bar = videoControls(video);
     if (!bar) return;
     const q = selector => bar.querySelector(selector);
@@ -1285,8 +1290,9 @@
 
     const duration = () => (Number.isFinite(video.duration) ? video.duration : 0);
     const renderTime = () => {
-      if (!dragging) seek.value = String(video.currentTime || 0);
-      time.textContent = `${formatClock(dragging ? Number(seek.value) : video.currentTime)} / ${formatClock(duration())}`;
+      const now = displayTime() || 0;
+      if (!dragging) seek.value = String(now);
+      time.textContent = `${formatClock(dragging ? Number(seek.value) : now)} / ${formatClock(duration())}`;
     };
     const renderDuration = () => { seek.max = String(duration()); renderTime(); };
     const renderPlay = () => {
@@ -1361,7 +1367,10 @@
       loadRecordings(participationID, container, video, status);
       const dialog = video.closest('dialog');
       const signal = loads.get(participationID)?.signal;
-      setupVideoControls(video, signal);
+      setupVideoControls(video, signal, () => {
+        const st = states.get(participationID);
+        return st?.resumePending ? st.resumeAt : video.currentTime;
+      });
       dialog?.querySelectorAll('[data-video-step]').forEach(button => button.addEventListener('click', () => {
         if (!Number.isFinite(video.duration)) return;
         video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + Number(button.dataset.videoStep)));
