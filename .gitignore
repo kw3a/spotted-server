@@ -1,6 +1,8 @@
 .env*
 out
 *.txt
+# Material de presentación: textos para copiar al registrar datos
+!/presentación/**/*.txt
 tmp
 internal/server/static/head-support.js
 internal/server/static/htmx.min.js

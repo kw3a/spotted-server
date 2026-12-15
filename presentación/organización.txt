@@ -1,0 +1,35 @@
+ORGANIZACIÓN FICTICIA
+======================================================================
+
+Datos para el formulario de registro de organización.
+Copia el texto que está entre cada par de líneas de guiones (------).
+
+======================================================================
+NOMBRE
+(3 a 64 caracteres)
+======================================================================
+------
+Ruta Andina Logística
+------
+
+======================================================================
+DESCRIPCIÓN
+(16 a 500 caracteres)
+======================================================================
+------
+Ruta Andina Logística es una empresa ficticia de transporte y distribución de carga que conecta ciudades y zonas rurales de la región andina. Desarrolla su propia plataforma para planificar rutas, asignar vehículos y seguir envíos en tiempo real, con más de 2.000 entregas diarias.
+------
+
+======================================================================
+SITIO WEB (opcional)
+(dominio ficticio, no existe)
+======================================================================
+------
+https://www.rutaandina.example
+------
+
+======================================================================
+LOGO
+======================================================================
+El formulario exige una imagen. Usa cualquier imagen cuadrada (por ejemplo,
+un camión o un mapa simple). No se incluye ninguna en esta carpeta.

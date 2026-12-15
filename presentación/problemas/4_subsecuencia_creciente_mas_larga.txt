@@ -1,0 +1,190 @@
+PROBLEMA 4: SUBSECUENCIA CRECIENTE MÁS LARGA
+======================================================================
+
+Cómo usar este archivo: copia el texto que está entre cada par de líneas
+de guiones (------) y pégalo en el campo indicado del formulario.
+
+======================================================================
+NOMBRE DEL PROBLEMA
+======================================================================
+------
+Subsecuencia creciente más larga
+------
+
+======================================================================
+DESCRIPCIÓN
+======================================================================
+------
+Dada una secuencia de N números enteros, encuentra la longitud de su subsecuencia estrictamente creciente más larga.
+
+Una subsecuencia se obtiene eliminando cero o más elementos sin cambiar el orden de los restantes. Es estrictamente creciente si cada elemento es mayor que el anterior; dos valores iguales no pueden ir seguidos.
+
+Entrada
+La primera línea contiene un entero N (1 <= N <= 150).
+La segunda línea contiene N enteros a1, a2, ..., aN (-10^9 <= ai <= 10^9).
+
+Salida
+Imprime un único entero: la longitud de la subsecuencia estrictamente creciente más larga.
+------
+
+======================================================================
+LÍMITES
+======================================================================
+Tiempo límite: 1000 ms
+Memoria límite: 100 MB
+
+======================================================================
+EJEMPLOS (2) - visibles para el postulante
+======================================================================
+
+Ejemplo 1
+
+Entrada:
+------
+8
+10 9 2 5 3 7 101 18
+------
+
+Salida esperada:
+------
+4
+------
+
+Ejemplo 2
+
+Entrada:
+------
+4
+4 4 4 4
+------
+
+Salida esperada:
+------
+1
+------
+
+======================================================================
+CASOS DE PRUEBA (9) - ocultos, definen el puntaje
+======================================================================
+
+Caso 1  (Ejemplo del enunciado.)
+
+Entrada:
+------
+8
+10 9 2 5 3 7 101 18
+------
+
+Salida esperada:
+------
+4
+------
+
+Caso 2  (Todos iguales: la secuencia debe ser estrictamente creciente.)
+
+Entrada:
+------
+4
+4 4 4 4
+------
+
+Salida esperada:
+------
+1
+------
+
+Caso 3  (Un solo elemento.)
+
+Entrada:
+------
+1
+1
+------
+
+Salida esperada:
+------
+1
+------
+
+Caso 4  (Secuencia ya ordenada de 1 a 60.)
+
+Entrada:
+------
+60
+1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60
+------
+
+Salida esperada:
+------
+60
+------
+
+Caso 5  (Secuencia en orden decreciente.)
+
+Entrada:
+------
+60
+60 59 58 57 56 55 54 53 52 51 50 49 48 47 46 45 44 43 42 41 40 39 38 37 36 35 34 33 32 31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1
+------
+
+Salida esperada:
+------
+1
+------
+
+Caso 6  (Patrón que sube y baja repetido 6 veces.)
+
+Entrada:
+------
+60
+1 3 2 4 3 5 4 6 5 7 1 3 2 4 3 5 4 6 5 7 1 3 2 4 3 5 4 6 5 7 1 3 2 4 3 5 4 6 5 7 1 3 2 4 3 5 4 6 5 7 1 3 2 4 3 5 4 6 5 7
+------
+
+Salida esperada:
+------
+7
+------
+
+Caso 7  (Valores extremos (±10^9).)
+
+Entrada:
+------
+5
+-1000000000 1000000000 -999999999 999999999 0
+------
+
+Salida esperada:
+------
+3
+------
+
+Caso 8  (100 valores aleatorios entre -1000 y 1000.)
+
+Entrada:
+------
+100
+547 -383 -538 -129 64 554 955 713 566 -850 369 921 807 -268 339 848 981 10 -958 -698 -248 -755 12 88 -120 -671 76 -433 386 563 -266 197 140 -975 -948 756 -973 -909 247 916 -431 851 474 147 -416 430 -823 -916 548 611 813 -473 110 959 740 -235 -307 359 263 -563 715 -123 -291 -668 -408 285 392 -584 -981 -196 -638 -766 885 -516 -565 -269 5 -279 568 -431 -529 -725 -817 -768 146 -854 -789 806 713 -494 -475 53 -62 -307 766 317 -914 50 -583 460
+------
+
+Salida esperada:
+------
+13
+------
+
+Caso 9  (150 valores aleatorios entre 1 y 20 (muchos repetidos).)
+
+Entrada:
+------
+150
+7 20 8 15 17 16 16 16 9 1 7 10 7 15 20 9 6 4 10 20 15 1 17 3 12 7 19 14 14 2 6 13 12 13 4 4 2 10 19 7 1 11 11 7 10 14 17 10 16 10 13 18 2 17 17 7 11 7 2 4 20 17 13 16 7 4 7 16 8 18 19 19 3 17 20 15 16 13 15 16 2 8 12 19 15 20 9 18 8 20 11 2 8 11 4 20 1 2 10 4 4 5 8 19 8 10 6 19 14 6 20 17 19 8 2 15 20 15 11 20 19 16 12 7 18 20 9 9 2 16 7 13 17 19 6 18 12 10 18 4 12 13 6 12 10 6 4 15 4 15
+------
+
+Salida esperada:
+------
+12
+------
+
+======================================================================
+SOLUCIÓN DE REFERENCIA
+======================================================================
+Archivo: soluciones/subsecuencia_creciente_mas_larga.cpp (C++). Obtiene la salida esperada en todos los casos.

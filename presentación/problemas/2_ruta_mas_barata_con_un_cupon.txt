@@ -1,0 +1,276 @@
+PROBLEMA 2: RUTA MÁS BARATA CON UN CUPÓN
+======================================================================
+
+Cómo usar este archivo: copia el texto que está entre cada par de líneas
+de guiones (------) y pégalo en el campo indicado del formulario.
+
+======================================================================
+NOMBRE DEL PROBLEMA
+======================================================================
+------
+Ruta más barata con un cupón
+------
+
+======================================================================
+DESCRIPCIÓN
+======================================================================
+------
+Hay N ciudades numeradas de 1 a N y M carreteras de doble sentido. Cada carretera une dos ciudades y tiene un precio de peaje.
+
+Quieres viajar de la ciudad 1 a la ciudad N pagando lo menos posible. Tienes un cupón que puedes usar como máximo una vez: al usarlo en una carretera, pagas la mitad de su precio, redondeada hacia abajo.
+
+Entrada
+La primera línea contiene dos enteros N y M (1 <= N <= 30, 0 <= M <= 50).
+Cada una de las siguientes M líneas contiene tres enteros a, b y c: hay una carretera entre las ciudades a y b con precio c (1 <= a, b <= N, a != b, 1 <= c <= 10^9).
+Puede haber más de una carretera entre el mismo par de ciudades.
+
+Salida
+Imprime el menor precio total para llegar de la ciudad 1 a la ciudad N. Si no es posible llegar, imprime -1.
+
+Nota
+El precio total puede superar el rango de un entero de 32 bits; usa enteros de 64 bits.
+------
+
+======================================================================
+LÍMITES
+======================================================================
+Tiempo límite: 1000 ms
+Memoria límite: 100 MB
+
+======================================================================
+EJEMPLOS (2) - visibles para el postulante
+======================================================================
+
+Ejemplo 1
+
+Entrada:
+------
+4 4
+1 2 4
+2 4 6
+1 3 3
+3 4 10
+------
+
+Salida esperada:
+------
+7
+------
+
+Ejemplo 2
+
+Entrada:
+------
+3 1
+1 2 5
+------
+
+Salida esperada:
+------
+-1
+------
+
+======================================================================
+CASOS DE PRUEBA (9) - ocultos, definen el puntaje
+======================================================================
+
+Caso 1  (Ejemplo del enunciado: conviene usar el cupón en el camino 2-4.)
+
+Entrada:
+------
+4 4
+1 2 4
+2 4 6
+1 3 3
+3 4 10
+------
+
+Salida esperada:
+------
+7
+------
+
+Caso 2  (No hay camino entre la ciudad 1 y la ciudad N.)
+
+Entrada:
+------
+3 1
+1 2 5
+------
+
+Salida esperada:
+------
+-1
+------
+
+Caso 3  (Una sola carretera con precio impar: la mitad se redondea hacia abajo.)
+
+Entrada:
+------
+2 1
+1 2 7
+------
+
+Salida esperada:
+------
+3
+------
+
+Caso 4  (Una sola ciudad: el viaje no cuesta nada.)
+
+Entrada:
+------
+1 0
+------
+
+Salida esperada:
+------
+0
+------
+
+Caso 5  (Un camino largo de precio 4 contra uno directo de 100 con descuento (50).)
+
+Entrada:
+------
+5 5
+1 2 1
+2 3 1
+3 4 1
+4 5 1
+1 5 100
+------
+
+Salida esperada:
+------
+3
+------
+
+Caso 6  (Precios de 10^9: el total no cabe en 32 bits.)
+
+Entrada:
+------
+4 3
+1 2 1000000000
+2 3 1000000000
+3 4 1000000000
+------
+
+Salida esperada:
+------
+2500000000
+------
+
+Caso 7  (Carreteras repetidas entre las mismas ciudades.)
+
+Entrada:
+------
+3 4
+1 2 10
+1 2 3
+2 3 9
+2 3 20
+------
+
+Salida esperada:
+------
+7
+------
+
+Caso 8  (Red aleatoria de 15 ciudades y 30 carreteras.)
+
+Entrada:
+------
+15 30
+11 9 379
+7 15 763
+4 10 403
+3 11 208
+1 5 861
+2 11 151
+6 14 376
+6 9 655
+1 2 860
+10 5 924
+3 13 213
+12 11 666
+2 7 945
+10 3 583
+1 3 374
+5 8 401
+4 14 21
+8 10 823
+2 9 930
+11 8 820
+10 2 662
+6 13 89
+8 11 822
+2 12 339
+12 3 767
+2 4 161
+10 13 236
+1 7 70
+6 15 83
+1 6 757
+------
+
+Salida esperada:
+------
+451
+------
+
+Caso 9  (Red aleatoria de 25 ciudades y 40 carreteras.)
+
+Entrada:
+------
+25 40
+8 9 721994
+16 12 165085
+3 5 544924
+16 19 377695
+1 11 396873
+4 22 292630
+5 6 706520
+3 20 125275
+1 12 379773
+1 14 524774
+2 23 177539
+7 15 340709
+9 10 697213
+9 20 738736
+25 23 765247
+2 10 930352
+24 25 480838
+6 7 345746
+21 14 587029
+22 11 892680
+6 13 408345
+15 17 351449
+25 8 777761
+12 21 675353
+23 9 638538
+6 8 635426
+25 5 816799
+7 23 819176
+11 7 491051
+4 10 58856
+2 3 667541
+8 18 159847
+10 24 393908
+2 4 123386
+1 2 147517
+9 16 595128
+7 4 329941
+24 25 538819
+17 1 371568
+6 11 71948
+------
+
+Salida esperada:
+------
+707679
+------
+
+======================================================================
+SOLUCIÓN DE REFERENCIA
+======================================================================
+Archivo: soluciones/ruta_mas_barata_con_un_cupon.cpp (C++). Obtiene la salida esperada en todos los casos.

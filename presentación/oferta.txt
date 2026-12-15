@@ -1,0 +1,103 @@
+OFERTA FICTICIA
+======================================================================
+
+Datos para el formulario Nueva oferta (/register/offers).
+Copia el texto que está entre cada par de líneas de guiones (------).
+Antes registra la organización del archivo organización.txt, para poder elegirla.
+
+======================================================================
+1. DATOS DE LA OFERTA
+======================================================================
+
+======================================================================
+TÍTULO DEL PUESTO
+(10 a 60 caracteres)
+======================================================================
+------
+Desarrollador/a Backend - Optimización de rutas
+------
+
+======================================================================
+EMPRESA
+======================================================================
+Elige en la lista: Ruta Andina Logística
+
+======================================================================
+SALARIO MÍNIMO ANUAL
+(solo el número)
+======================================================================
+------
+30000
+------
+
+======================================================================
+SALARIO MÁXIMO ANUAL
+(solo el número)
+======================================================================
+------
+45000
+------
+
+======================================================================
+SOBRE EL PUESTO
+(200 a 5000 caracteres)
+======================================================================
+------
+En Ruta Andina Logística planificamos miles de entregas al día entre ciudades y zonas rurales. Buscamos una persona desarrolladora backend que se una al equipo de Planificación para diseñar y mantener los servicios que calculan rutas, asignan vehículos y estiman tiempos de entrega.
+
+Responsabilidades:
+- Diseñar e implementar servicios de cálculo de rutas sobre grafos de carreteras con peajes y restricciones.
+- Optimizar consultas sobre el historial de envíos y los indicadores de cada ruta.
+- Escribir pruebas automatizadas y participar en revisiones de código.
+- Trabajar con el equipo de operaciones para convertir problemas del día a día en soluciones de software.
+
+Modalidad: híbrida, dos días por semana en oficina. Jornada completa.
+------
+
+======================================================================
+REQUISITOS
+(200 a 5000 caracteres)
+======================================================================
+------
+Requisitos:
+- 2 o más años de experiencia desarrollando servicios backend en Go, Java, C++, Python, Rust o JavaScript.
+- Buen manejo de estructuras de datos y algoritmos: grafos, caminos mínimos, árboles y tablas hash.
+- Experiencia con bases de datos relacionales (MySQL o PostgreSQL) y diseño de APIs REST.
+- Uso cotidiano de Git y de pruebas automatizadas.
+
+Deseable:
+- Experiencia en logística, transporte o sistemas de geolocalización.
+- Conocimientos de Docker y despliegue en la nube.
+------
+
+======================================================================
+BENEFICIOS
+(200 a 5000 caracteres)
+======================================================================
+------
+Beneficios:
+- Modalidad híbrida y horario flexible.
+- Seguro médico privado para la persona contratada y su familia directa.
+- 20 días hábiles de vacaciones al año.
+- Presupuesto anual para cursos, libros y conferencias.
+- Bono anual según el cumplimiento de objetivos.
+- Equipo de trabajo (laptop y monitor) a elección.
+------
+
+======================================================================
+2. PRUEBA ALGORÍTMICA
+======================================================================
+
+Duración: 120 minutos
+Lenguajes: todos (C++, Go, Java, JavaScript, Python y Rust)
+
+======================================================================
+3. PROBLEMAS
+======================================================================
+
+Ingresa los 4 problemas de la carpeta problemas/, en este orden:
+  1. Consultas de suma dinámica       (problemas/1_consultas_de_suma_dinamica.txt)
+  2. Ruta más barata con un cupón     (problemas/2_ruta_mas_barata_con_un_cupon.txt)
+  3. Subarreglos con suma objetivo    (problemas/3_subarreglos_con_suma_objetivo.txt)
+  4. Subsecuencia creciente más larga (problemas/4_subsecuencia_creciente_mas_larga.txt)
+Cada uno con tiempo límite 1000 ms y memoria límite 100 MB.
