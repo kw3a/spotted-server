@@ -27,6 +27,13 @@
     let frameTicker = null;
     let sourceVideos = [];
 
+    // Camera drawn in the recording. Replaced when the camera is lost and asked for again
+    // (see onCameraLost): a camera that drops off the bus ends its track for good.
+    const CAMERA_CONSTRAINTS = { width: { ideal: 640 }, height: { ideal: 360 } };
+    let camTrack = null;
+    let camRetryTimer = null;
+    let camDeviceChangeHandler = null;
+
     // Result of the last enumerateDevices() call (null = unknown)
     let availableDevices = { cam: null, mic: null };
 
@@ -59,6 +66,9 @@
         } else if (state === 'working') {
             title = 'Activo';
             colorClass = 'bg-green-500';
+        } else if (state === 'lost') {
+            title = 'Desconectada, reconectando...';
+            colorClass = 'bg-red-500';
         }
 
         el.title = title;
@@ -232,13 +242,13 @@
         // Request camera and microphone
         try {
             camStream = await navigator.mediaDevices.getUserMedia({
-                video: { width: { ideal: 640 }, height: { ideal: 360 } },
+                video: CAMERA_CONSTRAINTS,
                 audio: true
             });
         } catch (err) {
             throw new MediaStartError(err.name, 'camera', err);
         }
-        const camTrack = camStream.getVideoTracks()[0];
+        camTrack = camStream.getVideoTracks()[0];
         const micTrack = camStream.getAudioTracks()[0];
 
         // Update status
@@ -261,9 +271,19 @@
                 ctx.drawImage(screenVideo, 0, 0, canvas.width, canvas.height);
             }
             // Camera overlay (top-right corner)
-            if (camVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-                const camW = canvas.width / 4, camH = canvas.height / 4, margin = canvas.width / 64;
-                ctx.drawImage(camVideo, canvas.width - camW - margin, margin, camW, camH);
+            const camW = canvas.width / 4, camH = canvas.height / 4, margin = canvas.width / 64;
+            const camX = canvas.width - camW - margin;
+            if (camLost) {
+                // Show the loss in the recording instead of the last camera picture.
+                ctx.fillStyle = '#111';
+                ctx.fillRect(camX, margin, camW, camH);
+                ctx.fillStyle = '#f87171';
+                ctx.font = `bold ${Math.round(camH / 9)}px sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('Cámara desconectada', camX + camW / 2, margin + camH / 2);
+            } else if (camVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+                ctx.drawImage(camVideo, camX, margin, camW, camH);
                 watchCamera();
             }
         }
@@ -278,6 +298,7 @@
         const camProbeCtx = camProbe.getContext('2d', { willReadFrequently: true });
         let camLastSum = -1, camSameCount = 0, camCheckedAt = 0, camRecoveries = 0;
         function watchCamera() {
+            if (!camTrack) return; // devices released (recording stopped)
             const now = performance.now();
             if (now - camCheckedAt < 1000) return;
             camCheckedAt = now;
@@ -291,17 +312,83 @@
             }
             camSameCount = sum === camLastSum ? camSameCount + 1 : 0;
             camLastSum = sum;
+            // An ended track gives no more frames: reattaching can't help, ask for the camera again.
+            if (camTrack.readyState !== 'live') {
+                onCameraLost('track not live');
+                return;
+            }
             // A covered or truly static camera also repeats: after the first try, retry every 30 s
-            if (camSameCount < (camRecoveries === 0 ? 3 : 30) || camTrack.readyState !== 'live') return;
+            if (camSameCount < (camRecoveries === 0 ? 3 : 30)) return;
             camSameCount = 0;
             camRecoveries++;
             log(`Camera frozen (track muted=${camTrack.muted}), reattaching (#${camRecoveries})`);
             camVideo.srcObject = new MediaStream([camTrack]);
             camVideo.play().catch(err => log('Camera replay failed:', err));
         }
-        camTrack.addEventListener('mute', () => log('Camera track muted'));
-        camTrack.addEventListener('unmute', () => log('Camera track unmuted'));
-        camTrack.addEventListener('ended', () => log('Camera track ended'));
+
+        // Camera loss. When the camera drops off the bus (USB disconnect) the browser ends its
+        // track, the element keeps the last frame and the recording showed it frozen while the
+        // screen and microphone went on. Mark it lost, show it in the recording and ask for
+        // the camera again until it is back: right away when a device appears, else with a
+        // growing pause (1 s .. 5 s).
+        let camLost = false, camReacquiring = false, camAttempts = 0;
+        function watchCameraTrack(track) {
+            track.addEventListener('mute', () => log('Camera track muted'));
+            track.addEventListener('unmute', () => log('Camera track unmuted'));
+            track.addEventListener('ended', () => {
+                log('Camera track ended');
+                if (track === camTrack) onCameraLost('track ended');
+            });
+        }
+        function onCameraLost(reason) {
+            if (camLost || !camStream) return; // already recovering, or the recording stopped
+            camLost = true;
+            camAttempts = 0;
+            log(`Camera lost (${reason}), asking for it again`);
+            setStateEl('camState', 'lost');
+            scheduleCameraRetry(0);
+        }
+        function scheduleCameraRetry(delay) {
+            clearTimeout(camRetryTimer);
+            camRetryTimer = setTimeout(reacquireCamera, delay);
+        }
+        async function reacquireCamera() {
+            camRetryTimer = null;
+            if (!camLost || !camStream || camReacquiring) return;
+            camReacquiring = true;
+            camAttempts++;
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: CAMERA_CONSTRAINTS, audio: false });
+                const track = stream.getVideoTracks()[0];
+                if (!camStream || !track || track.readyState !== 'live') {
+                    // Stopped meanwhile, or the camera went away again
+                    stream.getTracks().forEach(t => t.stop());
+                    if (camStream) scheduleCameraRetry(Math.min(5000, camAttempts * 1000));
+                    return;
+                }
+                const old = camTrack;
+                camTrack = track;
+                watchCameraTrack(track);
+                old?.stop();
+                camVideo.srcObject = new MediaStream([track]);
+                await camVideo.play().catch(err => log('Camera replay failed:', err));
+                camSameCount = 0;
+                camLastSum = -1;
+                camLost = false;
+                setStateEl('camState', 'working');
+                log(`Camera back after ${camAttempts} attempt(s): ${track.label}`);
+            } catch (err) {
+                log(`Camera not available yet (attempt ${camAttempts}):`, err.name);
+                if (err.name === 'NotAllowedError' || err.name === 'SecurityError') setStateEl('camState', 'not-allowed');
+                scheduleCameraRetry(Math.min(5000, camAttempts * 1000));
+            } finally {
+                camReacquiring = false;
+            }
+        }
+        // The camera coming back (USB reconnect) shows up as a device change.
+        camDeviceChangeHandler = () => { if (camLost) scheduleCameraRetry(300); };
+        navigator.mediaDevices.addEventListener?.('devicechange', camDeviceChangeHandler);
+        watchCameraTrack(camTrack);
         draw();
         startFrameTicker(draw);
 
@@ -517,10 +604,20 @@
             screenStream.getTracks().forEach(t => t.stop());
             screenStream = null;
         }
+        // Camera recovery (see onCameraLost): no more retries once devices are released.
+        clearTimeout(camRetryTimer);
+        camRetryTimer = null;
+        if (camDeviceChangeHandler) {
+            navigator.mediaDevices?.removeEventListener?.('devicechange', camDeviceChangeHandler);
+            camDeviceChangeHandler = null;
+        }
         if (camStream) {
             camStream.getTracks().forEach(t => t.stop());
             camStream = null;
         }
+        // A camera asked for again is not in camStream
+        camTrack?.stop();
+        camTrack = null;
     }
 
     // --- Error display (in the recording lock overlay) ---
