@@ -16,7 +16,8 @@
 
     let isRecording = false;
 
-    // Recording quality: fixed 720p, frame rate drops first when bandwidth is short.
+    // Recording quality target: 720p at 30 fps. The browser lowers resolution and/or frame
+    // rate when the network or device can't keep up (see limitVideoEncoding).
     const VIDEO_WIDTH = 1280;
     const VIDEO_HEIGHT = 720;
     const VIDEO_MAX_FPS = 30;
@@ -218,7 +219,7 @@
         }
         try {
             screenStream = await navigator.mediaDevices.getDisplayMedia({
-                video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+                video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: VIDEO_MAX_FPS } },
                 audio: false
             });
         } catch (err) {
@@ -260,8 +261,8 @@
             }
             // Camera overlay (top-right corner)
             if (camVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-                const camW = 320, camH = 180;
-                ctx.drawImage(camVideo, canvas.width - camW - 20, 20, camW, camH);
+                const camW = canvas.width / 4, camH = canvas.height / 4, margin = canvas.width / 64;
+                ctx.drawImage(camVideo, canvas.width - camW - margin, margin, camW, camH);
             }
         }
         draw();
@@ -319,8 +320,10 @@
         }
     }
 
-    // Cap the video encoding: fixed resolution, at most VIDEO_MAX_FPS and VIDEO_MAX_BITRATE.
-    // Sending more than the network carries loses packets, which damages the recording.
+    // Cap the video encoding at VIDEO_MAX_FPS and VIDEO_MAX_BITRATE, and let the browser trade
+    // resolution and frame rate for bandwidth ('balanced'). Holding 720p on a slow link
+    // ('maintain-resolution') left the frames between keyframes empty: the image only
+    // changed every 2 s. Sending more than the network carries loses packets.
     async function limitVideoEncoding(sender) {
         try {
             const params = sender.getParameters();
@@ -330,7 +333,7 @@
             }
             params.encodings[0].maxBitrate = VIDEO_MAX_BITRATE;
             params.encodings[0].maxFramerate = VIDEO_MAX_FPS;
-            params.degradationPreference = 'maintain-resolution';
+            params.degradationPreference = 'balanced';
             await sender.setParameters(params);
         } catch (err) {
             // Not every browser accepts every field; recording works without the cap.
