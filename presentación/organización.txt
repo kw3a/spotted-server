@@ -26,10 +26,3 @@ SITIO WEB (opcional)
 ======================================================================
 ------
 https://www.rutaandina.example
-------
-
-======================================================================
-LOGO
-======================================================================
-El formulario exige una imagen. Usa cualquier imagen cuadrada (por ejemplo,
-un camión o un mapa simple). No se incluye ninguna en esta carpeta.

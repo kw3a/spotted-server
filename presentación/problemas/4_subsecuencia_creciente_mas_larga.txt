@@ -1,17 +1,5 @@
 PROBLEMA 4: SUBSECUENCIA CRECIENTE MÁS LARGA
-======================================================================
 
-Cómo usar este archivo: copia el texto que está entre cada par de líneas
-de guiones (------) y pégalo en el campo indicado del formulario.
-
-======================================================================
-NOMBRE DEL PROBLEMA
-======================================================================
-------
-Subsecuencia creciente más larga
-------
-
-======================================================================
 DESCRIPCIÓN
 ======================================================================
 ------
@@ -183,8 +171,3 @@ Salida esperada:
 ------
 12
 ------
-
-======================================================================
-SOLUCIÓN DE REFERENCIA
-======================================================================
-Archivo: soluciones/subsecuencia_creciente_mas_larga.cpp (C++). Obtiene la salida esperada en todos los casos.

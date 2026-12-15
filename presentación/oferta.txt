@@ -1,41 +1,8 @@
-OFERTA FICTICIA
-======================================================================
-
-Datos para el formulario Nueva oferta (/register/offers).
-Copia el texto que está entre cada par de líneas de guiones (------).
-Antes registra la organización del archivo organización.txt, para poder elegirla.
-
-======================================================================
-1. DATOS DE LA OFERTA
-======================================================================
-
-======================================================================
 TÍTULO DEL PUESTO
 (10 a 60 caracteres)
 ======================================================================
 ------
 Desarrollador/a Backend - Optimización de rutas
-------
-
-======================================================================
-EMPRESA
-======================================================================
-Elige en la lista: Ruta Andina Logística
-
-======================================================================
-SALARIO MÍNIMO ANUAL
-(solo el número)
-======================================================================
-------
-30000
-------
-
-======================================================================
-SALARIO MÁXIMO ANUAL
-(solo el número)
-======================================================================
-------
-45000
 ------
 
 ======================================================================
@@ -82,22 +49,3 @@ Beneficios:
 - Presupuesto anual para cursos, libros y conferencias.
 - Bono anual según el cumplimiento de objetivos.
 - Equipo de trabajo (laptop y monitor) a elección.
-------
-
-======================================================================
-2. PRUEBA ALGORÍTMICA
-======================================================================
-
-Duración: 120 minutos
-Lenguajes: todos (C++, Go, Java, JavaScript, Python y Rust)
-
-======================================================================
-3. PROBLEMAS
-======================================================================
-
-Ingresa los 4 problemas de la carpeta problemas/, en este orden:
-  1. Consultas de suma dinámica       (problemas/1_consultas_de_suma_dinamica.txt)
-  2. Ruta más barata con un cupón     (problemas/2_ruta_mas_barata_con_un_cupon.txt)
-  3. Subarreglos con suma objetivo    (problemas/3_subarreglos_con_suma_objetivo.txt)
-  4. Subsecuencia creciente más larga (problemas/4_subsecuencia_creciente_mas_larga.txt)
-Cada uno con tiempo límite 1000 ms y memoria límite 100 MB.

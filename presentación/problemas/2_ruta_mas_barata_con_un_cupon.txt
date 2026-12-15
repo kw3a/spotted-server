@@ -1,17 +1,5 @@
 PROBLEMA 2: RUTA MÁS BARATA CON UN CUPÓN
-======================================================================
 
-Cómo usar este archivo: copia el texto que está entre cada par de líneas
-de guiones (------) y pégalo en el campo indicado del formulario.
-
-======================================================================
-NOMBRE DEL PROBLEMA
-======================================================================
-------
-Ruta más barata con un cupón
-------
-
-======================================================================
 DESCRIPCIÓN
 ======================================================================
 ------
@@ -30,12 +18,6 @@ Imprime el menor precio total para llegar de la ciudad 1 a la ciudad N. Si no es
 Nota
 El precio total puede superar el rango de un entero de 32 bits; usa enteros de 64 bits.
 ------
-
-======================================================================
-LÍMITES
-======================================================================
-Tiempo límite: 1000 ms
-Memoria límite: 100 MB
 
 ======================================================================
 EJEMPLOS (2) - visibles para el postulante
@@ -269,8 +251,3 @@ Salida esperada:
 ------
 707679
 ------
-
-======================================================================
-SOLUCIÓN DE REFERENCIA
-======================================================================
-Archivo: soluciones/ruta_mas_barata_con_un_cupon.cpp (C++). Obtiene la salida esperada en todos los casos.

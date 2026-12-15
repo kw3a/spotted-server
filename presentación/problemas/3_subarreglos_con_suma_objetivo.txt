@@ -1,17 +1,5 @@
 PROBLEMA 3: SUBARREGLOS CON SUMA OBJETIVO
-======================================================================
 
-Cómo usar este archivo: copia el texto que está entre cada par de líneas
-de guiones (------) y pégalo en el campo indicado del formulario.
-
-======================================================================
-NOMBRE DEL PROBLEMA
-======================================================================
-------
-Subarreglos con suma objetivo
-------
-
-======================================================================
 DESCRIPCIÓN
 ======================================================================
 ------
@@ -186,8 +174,3 @@ Salida esperada:
 ------
 8
 ------
-
-======================================================================
-SOLUCIÓN DE REFERENCIA
-======================================================================
-Archivo: soluciones/subarreglos_con_suma_objetivo.cpp (C++). Obtiene la salida esperada en todos los casos.

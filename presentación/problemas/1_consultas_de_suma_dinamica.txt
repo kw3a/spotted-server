@@ -1,10 +1,3 @@
-PROBLEMA 1: CONSULTAS DE SUMA DINÁMICA
-======================================================================
-
-Cómo usar este archivo: copia el texto que está entre cada par de líneas
-de guiones (------) y pégalo en el campo indicado del formulario.
-
-======================================================================
 NOMBRE DEL PROBLEMA
 ======================================================================
 ------
@@ -33,12 +26,6 @@ Por cada operación de tipo 2, imprime en una línea la suma pedida.
 Nota
 Las sumas pueden superar el rango de un entero de 32 bits; usa enteros de 64 bits.
 ------
-
-======================================================================
-LÍMITES
-======================================================================
-Tiempo límite: 1000 ms
-Memoria límite: 100 MB
 
 ======================================================================
 EJEMPLOS (2) - visibles para el postulante
@@ -81,7 +68,7 @@ Salida esperada:
 ------
 
 ======================================================================
-CASOS DE PRUEBA (8) - ocultos, definen el puntaje
+CASOS DE PRUEBA (8)
 ======================================================================
 
 Caso 1  (Ejemplo del enunciado.)
@@ -390,8 +377,3 @@ Salida esperada:
 13414
 4506
 ------
-
-======================================================================
-SOLUCIÓN DE REFERENCIA
-======================================================================
-Archivo: soluciones/consultas_de_suma_dinamica.cpp (C++). Obtiene la salida esperada en todos los casos.
