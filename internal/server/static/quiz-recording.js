@@ -158,6 +158,9 @@
             return 'Tu navegador no permite grabar cámara o pantalla. Usa una versión reciente de Chrome, Edge o Firefox.';
         }
         if (step === 'screen') {
+            if (reason === 'InvalidStateError' || reason === 'InvalidAccessError') {
+                return 'El navegador no permitió compartir la pantalla porque pasó demasiado tiempo desde el clic. Vuelve a pulsar el botón para intentarlo.';
+            }
             if (reason === 'NotAllowedError' || reason === 'AbortError') {
                 return 'Debes compartir tu pantalla para iniciar la prueba.';
             }
@@ -187,6 +190,8 @@
             setStateEl('micState', 'pending');
             return;
         }
+        // The screen (asked first) was released too
+        if (err.step === 'camera') setStateEl('screenState', 'pending');
         if (err.reason === 'NotFoundError' || err.reason === 'OverconstrainedError') {
             setStateEl('camState', availableDevices.cam === true ? 'pending' : 'not-available');
             setStateEl('micState', availableDevices.mic === true ? 'pending' : 'not-available');
@@ -204,6 +209,24 @@
             throw new MediaStartError('unsupported', 'media', null);
         }
 
+        // Screen first: getDisplayMedia only works shortly after the click (transient user
+        // activation, ~5 s). Asked after the camera, the time spent on the camera/microphone
+        // permission prompt used it up and the screen request was rejected until a reload
+        // (when the camera permission is remembered). getUserMedia needs no activation.
+        if (typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+            throw new MediaStartError('unsupported', 'screen', null);
+        }
+        try {
+            screenStream = await navigator.mediaDevices.getDisplayMedia({
+                video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+                audio: false
+            });
+        } catch (err) {
+            throw new MediaStartError(err.name, 'screen', err);
+        }
+
+        setStateEl('screenState', 'working');
+
         // Request camera and microphone
         try {
             camStream = await navigator.mediaDevices.getUserMedia({
@@ -219,21 +242,6 @@
         // Update status
         setStateEl('camState', camTrack ? 'working' : 'not-available');
         setStateEl('micState', micTrack ? 'working' : 'not-available');
-
-        // Request screen share
-        if (typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
-            throw new MediaStartError('unsupported', 'screen', null);
-        }
-        try {
-            screenStream = await navigator.mediaDevices.getDisplayMedia({
-                video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
-                audio: false
-            });
-        } catch (err) {
-            throw new MediaStartError(err.name, 'screen', err);
-        }
-
-        setStateEl('screenState', 'working');
 
         // Create canvas for mixing screen + camera
         const canvas = document.createElement('canvas');
